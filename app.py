@@ -38,32 +38,31 @@ st.set_page_config(page_title=core.APP_TITLE, page_icon="📄", layout="wide",
 CSS = f"""
 <style>
 :root {{
-  --app-bg: var(--background-color, {BG});
-  --app-card: var(--secondary-background-color, {CARD});
-  --app-text: var(--text-color, {TEXT});
+  color-scheme: light;
+  --app-bg: {BG};
+  --app-card: {CARD};
+  --app-text: {TEXT};
   --app-muted: {MUTED};
-  --app-border: var(--border-color, {BORDER});
-  --app-primary: var(--primary-color, {PRIMARY});
+  --app-border: {BORDER};
+  --app-primary: {PRIMARY};
   --app-primary-dark: {PRIMARY_DARK};
-  --app-primary-soft: var(--primary-background-color, {PRIMARY_SOFT});
+  --app-primary-soft: {PRIMARY_SOFT};
   --app-track: {TRACK};
-}}
-
-@media (prefers-color-scheme: dark) {{
-  :root {{
-    --app-muted: #A0A0A0;
-    --app-track: #2A2D3A;
-  }}
 }}
 
 html, body, [class*="css"], .stApp {{
   font-family: "Segoe UI", "Inter", system-ui, -apple-system, Roboto, Arial, sans-serif;
   color: var(--app-text);
 }}
-.stApp {{ background: var(--app-bg); }}
+.stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{ background: var(--app-bg) !important; color: var(--app-text) !important; color-scheme: light; }}
+[data-testid="stWidgetLabel"] *, .stApp label {{ color: var(--app-text); }}
 header[data-testid="stHeader"], #MainMenu, footer, [data-testid="stToolbar"],
 [data-testid="stDecoration"] {{ display: none !important; }}
-.block-container {{ padding: 0 22px 24px 22px !important; max-width: 100% !important; }}
+.block-container, [data-testid="stMainBlockContainer"] {{ padding: 0 22px 24px 22px !important; max-width: 100% !important; }}
+/* helper elements that must not take up space: the <style> block and the invisible script frames */
+div[data-testid="stElementContainer"]:has(iframe[data-testid="stIFrame"]):not([data-rs-show]),
+div[data-testid="stElementContainer"]:has(style) {{ position:absolute !important; width:0 !important; height:0 !important;
+  overflow:hidden !important; margin:0 !important; padding:0 !important; }}
 
 /* ---------- gradient header ---------- */
 .hdr {{ margin: 0 -22px 0 -22px; padding: 26px 34px; display:flex; align-items:center; gap:18px;
@@ -165,18 +164,81 @@ table.m td.cell {{ width:24px; height:24px; border-radius:6px; background:var(--
 .empty h3 {{ font-size:20px; margin:0 0 6px 0; color:var(--app-text); }}
 .empty p {{ color:var(--app-muted); font-size:14px; max-width:520px; margin:0 auto; }}
 
-/* ---------- streamlit widgets ---------- */
-[data-testid="stFileUploader"] section {{ background:var(--app-card); border:2px dashed #C5CAF0; border-radius:14px; padding:22px 16px; }}
-[data-testid="stFileUploader"] section:hover {{ border-color:var(--app-primary); background:var(--app-primary-soft); }}
-[data-testid="stFileUploader"] small {{ color:var(--app-muted); }}
-.stButton > button, .stDownloadButton > button {{ border-radius:10px; border:1px solid var(--app-border); background:var(--app-card); color:var(--app-primary-dark); font-weight:600; }}
-.stButton > button:hover, .stDownloadButton > button:hover {{ border-color:var(--app-primary); color:var(--app-primary); background:var(--app-primary-soft); }}
-.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {{ background:var(--app-primary); color:#fff; border-color:var(--app-primary); padding:.55rem 1.6rem; }}
-.stButton > button[kind="primary"]:hover, .stDownloadButton > button[kind="primary"]:hover {{ background:var(--app-primary-dark); color:#fff; }}
-button[data-baseweb="tab"] {{ font-weight:600; color:var(--app-muted); }}
-button[data-baseweb="tab"][aria-selected="true"] {{ color:var(--app-primary); }}
+/* ---------- streamlit widgets (always light, same look as the desktop app) ---------- */
+[data-testid="stFileUploader"] section, [data-testid="stFileUploaderDropzone"] {{ background:#FFFFFF !important; border:2px dashed #C5CAF0 !important; border-radius:14px; padding:20px 16px; }}
+[data-testid="stFileUploader"] section:hover, [data-testid="stFileUploaderDropzone"]:hover {{ border-color:var(--app-primary) !important; background:var(--app-primary-soft) !important; }}
+[data-testid="stFileUploaderDropzoneInstructions"], [data-testid="stFileUploaderDropzoneInstructions"] * ,
+[data-testid="stFileUploader"] small {{ color:var(--app-muted) !important; }}
+[data-testid="stFileUploaderDropzone"] button {{ background:var(--app-primary) !important; color:#FFFFFF !important; border:1px solid var(--app-primary) !important;
+  border-radius:10px; font-weight:600; }}
+[data-testid="stFileUploaderDropzone"] button *  {{ color:#FFFFFF !important; }}
+[data-testid="stFileUploaderDropzone"] button:hover {{ background:var(--app-primary-dark) !important; }}
+
+.stButton > button, .stDownloadButton > button {{ border-radius:10px; border:1px solid #C5CAF0 !important; background:#FFFFFF !important;
+  color:var(--app-primary-dark) !important; font-weight:600; box-shadow:none; }}
+.stButton > button *, .stDownloadButton > button * {{ color:inherit !important; }}
+.stButton > button:hover, .stDownloadButton > button:hover {{ border-color:var(--app-primary) !important; color:var(--app-primary) !important; background:var(--app-primary-soft) !important; }}
+.stButton > button:disabled {{ background:#F1F2FA !important; color:#9AA0C8 !important; border-color:var(--app-border) !important; opacity:1; }}
+.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {{ background:var(--app-primary) !important; color:#FFFFFF !important;
+  border-color:var(--app-primary) !important; padding:.55rem 1.6rem; }}
+.stButton > button[kind="primary"]:hover, .stDownloadButton > button[kind="primary"]:hover {{ background:var(--app-primary-dark) !important; color:#FFFFFF !important; }}
+
+/* Download Report button */
+[data-testid="stPopover"] button {{ background:var(--app-primary) !important; color:#FFFFFF !important; border:1px solid var(--app-primary) !important;
+  border-radius:10px; font-weight:600; min-height:42px; }}
+[data-testid="stPopover"] button * {{ color:#FFFFFF !important; fill:#FFFFFF !important; }}
+[data-testid="stPopover"] button:hover {{ background:var(--app-primary-dark) !important; }}
+[data-testid="stPopoverBody"] {{ background:#FFFFFF !important; color:var(--app-text) !important; border:1px solid var(--app-border); border-radius:12px; }}
+[data-testid="stPopoverBody"] label *, [data-testid="stPopoverBody"] p, [data-testid="stPopoverBody"] span {{ color:var(--app-text); }}
+
+/* Combined Analysis / Candidate Detail switch */
+button[data-variant="segmented_control"], button[data-testid^="stBaseButton-segmented_control"] {{ background:#FFFFFF !important; color:var(--app-primary-dark) !important;
+  border:1px solid #C5CAF0 !important; font-weight:600; min-height:40px; box-shadow:none !important; }}
+button[data-variant="segmented_control"] *, button[data-testid^="stBaseButton-segmented_control"] * {{ color:inherit !important; }}
+button[data-variant="segmented_control"]:hover, button[data-testid^="stBaseButton-segmented_control"]:hover {{ background:var(--app-primary-soft) !important; }}
+button[data-variant="segmented_control"][aria-checked="true"], button[data-variant="segmented_control"][data-selected="true"],
+button[data-testid="stBaseButton-segmented_controlActive"], button[data-testid^="stBaseButton-segmented_control"][aria-pressed="true"] {{
+  background:var(--app-primary) !important; color:#FFFFFF !important; border-color:var(--app-primary) !important; }}
+
+button[data-baseweb="tab"] {{ font-weight:600; color:var(--app-muted) !important; background:transparent !important; }}
+button[data-baseweb="tab"][aria-selected="true"] {{ color:var(--app-primary) !important; }}
 [data-baseweb="tab-highlight"] {{ background:var(--app-primary) !important; }}
-div[data-testid="stTextInput"] input {{ border-radius:10px; background:var(--app-card); border:1px solid var(--app-border); }}
+[data-baseweb="tab-border"] {{ background:var(--app-border) !important; }}
+[data-testid="stTab"] {{ color:var(--app-muted) !important; font-weight:600; background:transparent !important; }}
+[data-testid="stTab"] * {{ color:inherit !important; }}
+[data-testid="stTab"][aria-selected="true"], [data-testid="stTab"][data-selected="true"] {{ color:var(--app-primary) !important; }}
+[data-testid="stTab"]:hover {{ color:var(--app-primary-dark) !important; }}
+.react-aria-SelectionIndicator {{ background:var(--app-primary) !important; border-color:var(--app-primary) !important; }}
+[role="tablist"] {{ border-color:var(--app-border) !important; }}
+
+[data-testid="stHeaderActionElements"] {{ display:none !important; }}
+table.t, table.t th, table.t td {{ border-left:0 !important; border-right:0 !important; border-top:0 !important; }}
+table.t th {{ border-bottom:1px solid var(--app-border) !important; }}
+table.t td {{ border-bottom:1px solid var(--app-border) !important; }}
+/* radio buttons */
+[data-testid="stRadioOption"] > div > div:first-child {{ background:#FFFFFF !important; border:2px solid #C5CAF0 !important; box-sizing:border-box; }}
+[data-testid="stRadioOption"] > div > div:first-child > div {{ background:transparent !important; }}
+[data-testid="stRadioOption"][data-selected="true"] > div > div:first-child {{ border-color:var(--app-primary) !important; }}
+[data-testid="stRadioOption"][data-selected="true"] > div > div:first-child > div {{ background:var(--app-primary) !important; }}
+/* notices (success / warning / error) in light colours */
+[data-testid="stAlertContainer"] {{ background:#EEF0FF !important; border:1px solid #C5CAF0 !important; border-radius:10px; }}
+[data-testid="stAlertContainer"] * {{ color:var(--app-text) !important; }}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {{ background:#E6F8F1 !important; border-color:#9FE0C6 !important; }}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) * {{ color:#0B7A57 !important; }}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {{ background:#FFF6E0 !important; border-color:#F5D78A !important; }}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {{ background:#FDECEC !important; border-color:#F5B5B5 !important; }}
+
+[data-baseweb="input"], [data-baseweb="base-input"], [data-baseweb="textarea"], [data-baseweb="select"] > div {{ background:#FFFFFF !important; border-color:var(--app-border) !important; border-radius:10px; }}
+[data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"], [data-testid="stNumberInputContainer"] {{ background:#FFFFFF !important;
+  border:1px solid var(--app-border) !important; border-radius:10px !important; box-shadow:none !important; }}
+[data-testid="stTextInputRootElement"]:focus-within, [data-testid="stTextAreaRootElement"]:focus-within {{ border-color:var(--app-primary) !important; }}
+input, textarea {{ color:var(--app-text) !important; -webkit-text-fill-color:var(--app-text) !important; background:#FFFFFF !important; }}
+input::placeholder, textarea::placeholder {{ color:var(--app-muted) !important; -webkit-text-fill-color:var(--app-muted) !important; }}
+[data-baseweb="select"] * {{ color:var(--app-text); }}
+[data-baseweb="menu"], [data-baseweb="popover"] ul {{ background:#FFFFFF !important; }}
+[data-baseweb="menu"] li {{ color:var(--app-text) !important; }}
+[data-testid="stExpander"] details {{ background:#FFFFFF !important; border:1px solid var(--app-border) !important; border-radius:12px; }}
+[data-testid="stExpander"] summary, [data-testid="stExpander"] summary * {{ color:var(--app-text) !important; }}
 div[class*="st-key-modebar"] [data-testid="stSegmentedControl"] button, div[class*="st-key-modebar"] label {{ border-radius:22px; }}
 .foot {{ font-size:12px; color:var(--app-muted); display:flex; justify-content:space-between; margin-top:14px; }}
 </style>
@@ -299,6 +361,7 @@ def save_current_state():
 
 # Check and render "Restore session" banner if localStorage has saved state
 restore_banner_html = """
+<style>html,body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}</style>
 <div id="restore-banner" style="display:none; background:#EEF0FF; border:1px solid #4F46E5; padding:10px 16px; border-radius:8px; margin-bottom:14px; align-items:center; justify-content:space-between;">
     <span style="color:#1E2140; font-size:13.5px;"><b>Restored session found!</b> Previous analysis data is available.</span>
     <div>
@@ -307,10 +370,14 @@ restore_banner_html = """
     </div>
 </div>
 <script>
+    function sizeFrame(h) {
+        try { const fe = window.frameElement; if (fe) { fe.setAttribute("height", h); fe.style.height = h + "px";
+            if (h) { fe.parentElement.setAttribute("data-rs-show", "1"); } else { fe.parentElement.removeAttribute("data-rs-show"); } } } catch (e) {}
+    }
     const saved = localStorage.getItem("resume_analyzer_session");
     if (saved && !sessionStorage.getItem("restore_dismissed")) {
         const banner = document.getElementById("restore-banner");
-        if (banner) banner.style.display = "flex";
+        if (banner) { banner.style.display = "flex"; sizeFrame(64); }
     }
     function restoreSession() {
         const saved = localStorage.getItem("resume_analyzer_session");
@@ -326,10 +393,11 @@ restore_banner_html = """
         sessionStorage.setItem("restore_dismissed", "true");
         const banner = document.getElementById("restore-banner");
         if (banner) banner.style.display = "none";
+        sizeFrame(0);
     }
 </script>
 """
-components.html(restore_banner_html, height=50)
+components.html(restore_banner_html, height=0)
 
 # Check for restore query param
 if "restore_data" in st.query_params:
