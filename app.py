@@ -1,5 +1,5 @@
 """AI Resume / CV Analyzer - web version.
-
+ 
 Same colours, layout and wording as the desktop (Tkinter) app.
 All reading / analysis / export logic comes from analyzer_core.py.
 """
@@ -8,11 +8,11 @@ import os
 import re
 import tempfile
 from pathlib import Path
-
+ 
 import streamlit as st
-
+ 
 import analyzer_core as core
-
+ 
 # ------------------------------------------------------------
 # THEME  (copied from the desktop app's Theme class)
 # ------------------------------------------------------------
@@ -20,7 +20,7 @@ BG, CARD, TEXT, MUTED, BORDER = "#F4F5FB", "#FFFFFF", "#1E2140", "#6C7293", "#E2
 PRIMARY, PRIMARY_DARK, PRIMARY_SOFT, ACCENT = "#4F46E5", "#3F38C4", "#EEF0FF", "#06B6D4"
 SUCCESS, WARNING, DANGER = "#10B981", "#F59E0B", "#EF4444"
 HEAD_FROM, HEAD_TO, TRACK = "#2A2784", "#6D4AE8", "#EDEFF8"
-
+ 
 CATEGORY_COLORS = {
     "Programming & Technology": "#4F46E5",
     "Data & Analytics": "#0EA5E9",
@@ -31,17 +31,36 @@ CATEGORY_COLORS = {
     "Soft Skills": "#64748B",
 }
 AVATAR_COLORS = ["#4F46E5", "#0EA5E9", "#EC4899", "#10B981", "#F59E0B", "#8B5CF6", "#EF4444", "#14B8A6"]
-
+ 
 st.set_page_config(page_title=core.APP_TITLE, page_icon="📄", layout="wide",
                    initial_sidebar_state="collapsed")
-
+ 
 CSS = f"""
 <style>
+:root {{
+  --app-bg: var(--background-color, {BG});
+  --app-card: var(--secondary-background-color, {CARD});
+  --app-text: var(--text-color, {TEXT});
+  --app-muted: {MUTED};
+  --app-border: var(--border-color, {BORDER});
+  --app-primary: var(--primary-color, {PRIMARY});
+  --app-primary-dark: {PRIMARY_DARK};
+  --app-primary-soft: var(--primary-background-color, {PRIMARY_SOFT});
+  --app-track: {TRACK};
+}}
+
+@media (prefers-color-scheme: dark) {{
+  :root {{
+    --app-muted: #A0A0A0;
+    --app-track: #2A2D3A;
+  }}
+}}
+
 html, body, [class*="css"], .stApp {{
   font-family: "Segoe UI", "Inter", system-ui, -apple-system, Roboto, Arial, sans-serif;
-  color: {TEXT};
+  color: var(--app-text);
 }}
-.stApp {{ background: {BG}; }}
+.stApp {{ background: var(--app-bg); }}
 header[data-testid="stHeader"], #MainMenu, footer, [data-testid="stToolbar"],
 [data-testid="stDecoration"] {{ display: none !important; }}
 .block-container {{ padding: 0 22px 24px 22px !important; max-width: 100% !important; }}
@@ -58,251 +77,125 @@ header[data-testid="stHeader"], #MainMenu, footer, [data-testid="stToolbar"],
 .hdr .chips {{ margin-left:auto; display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; }}
 .hdr .chip {{ background:rgba(255,255,255,.16); border-radius:20px; padding:7px 16px; font-size:13px; color:#E4E6FF; }}
 .hdr .chip b {{ color:#fff; font-size:14px; margin-right:6px; }}
-.strip {{ height:4px; margin: 0 -22px 14px -22px; background:{TRACK}; overflow:hidden; }}
-.strip.on i {{ display:block; height:4px; width:35%; background:linear-gradient(90deg,{PRIMARY},{ACCENT});
+.strip {{ height:4px; margin: 0 -22px 14px -22px; background:var(--app-track); overflow:hidden; }}
+.strip.on i {{ display:block; height:4px; width:35%; background:linear-gradient(90deg,var(--app-primary),{ACCENT});
   animation: slide 1.2s infinite ease-in-out; }}
 @keyframes slide {{ 0% {{margin-left:-35%}} 100% {{margin-left:100%}} }}
 
 /* ---------- cards ---------- */
-.card {{ background:{CARD}; border:1px solid {BORDER}; border-radius:12px; padding:16px 18px; }}
-.card h3 {{ margin:0; font-size:16px; font-weight:700; color:{TEXT}; }}
-.card .sub {{ font-size:12px; color:{MUTED}; margin:2px 0 12px 0; }}
-.kpi {{ background:{CARD}; border:1px solid {BORDER}; border-radius:12px; padding:14px 18px 14px 20px; position:relative; overflow:hidden; }}
+.card {{ background:var(--app-card); border:1px solid var(--app-border); border-radius:12px; padding:16px 18px; }}
+.card h3 {{ margin:0; font-size:16px; font-weight:700; color:var(--app-text); }}
+.card .sub {{ font-size:12px; color:var(--app-muted); margin:2px 0 12px 0; }}
+.kpi {{ background:var(--app-card); border:1px solid var(--app-border); border-radius:12px; padding:14px 18px 14px 20px; position:relative; overflow:hidden; }}
 .kpi::before {{ content:""; position:absolute; left:0; top:0; bottom:0; width:5px; background:var(--c); }}
-.kpi .cap {{ font-size:11px; font-weight:700; color:{MUTED}; letter-spacing:.8px; text-transform:uppercase; }}
-.kpi .val {{ font-size:30px; font-weight:700; color:{TEXT}; line-height:1.25; }}
+.kpi .cap {{ font-size:11px; font-weight:700; color:var(--app-muted); letter-spacing:.8px; text-transform:uppercase; }}
+.kpi .val {{ font-size:30px; font-weight:700; color:var(--app-text); line-height:1.25; }}
 .kpi .val.s {{ font-size:19px; padding:7px 0; }}
 
 /* ---------- bar charts ---------- */
 .bar {{ display:flex; align-items:center; gap:10px; height:30px; }}
-.bar .lab {{ width:var(--lw,172px); flex:0 0 var(--lw,172px); font-size:12.5px; color:{TEXT}; white-space:nowrap;
+.bar .lab {{ width:var(--lw,172px); flex:0 0 var(--lw,172px); font-size:12.5px; color:var(--app-text); white-space:nowrap;
   overflow:hidden; text-overflow:ellipsis; text-align:right; }}
-.bar .track {{ flex:1; height:12px; background:{TRACK}; border-radius:6px; overflow:hidden; }}
-.bar .fill {{ height:100%; border-radius:6px; background:var(--c,{PRIMARY}); }}
-.bar .num {{ width:48px; font-size:12px; font-weight:700; color:{MUTED}; }}
+.bar .track {{ flex:1; height:12px; background:var(--app-track); border-radius:6px; overflow:hidden; }}
+.bar .fill {{ height:100%; border-radius:6px; background:var(--c,var(--app-primary)); }}
+.bar .num {{ width:48px; font-size:12px; font-weight:700; color:var(--app-muted); }}
 
 /* ---------- chips ---------- */
 .chips2 {{ display:flex; flex-wrap:wrap; gap:7px; }}
 .c2 {{ padding:4px 12px; border-radius:14px; font-size:12.5px; background:var(--bg); color:var(--fg); }}
-.muted {{ color:{MUTED}; font-size:13px; }}
+.muted {{ color:var(--app-muted); font-size:13px; }}
 .dot {{ display:inline-block; width:12px; height:12px; border-radius:50%; background:var(--c); margin-right:7px; vertical-align:-1px; }}
 
 /* ---------- cv list ---------- */
 .cvc {{ display:flex; align-items:center; gap:12px; }}
 .av {{ width:42px; height:42px; border-radius:50%; flex:0 0 42px; color:#fff; font-weight:700; font-size:14px;
   display:flex; align-items:center; justify-content:center; background:var(--c); }}
-.cvc .t {{ font-size:14px; font-weight:700; color:{TEXT}; line-height:1.2; }}
-.cvc .s {{ font-size:12px; color:{MUTED}; }}
-.pbar {{ height:5px; background:{TRACK}; border-radius:3px; margin-top:6px; overflow:hidden; }}
+.cvc .t {{ font-size:14px; font-weight:700; color:var(--app-text); line-height:1.2; }}
+.cvc .s {{ font-size:12px; color:var(--app-muted); }}
+.pbar {{ height:5px; background:var(--app-track); border-radius:3px; margin-top:6px; overflow:hidden; }}
 .pbar i {{ display:block; height:100%; background:var(--c); }}
-.badge {{ background:{PRIMARY_SOFT}; color:{PRIMARY_DARK}; font-size:12px; font-weight:700; border-radius:10px; padding:1px 9px; margin-left:8px; }}
-div[class*="st-key-cv_"] {{ background:{CARD}; border:1px solid {BORDER}; border-radius:12px; padding:10px 12px; margin-bottom:8px; }}
-div[class*="st-key-cv_"].sel {{ border-color:{PRIMARY}; }}
-div[class*="st-key-cvsel_"] {{ background:{CARD}; border:2px solid {PRIMARY}; border-radius:12px; padding:10px 12px; margin-bottom:8px; }}
+.badge {{ background:var(--app-primary-soft); color:var(--app-primary-dark); font-size:12px; font-weight:700; border-radius:10px; padding:1px 9px; margin-left:8px; }}
+div[class*="st-key-cv_"] {{ background:var(--app-card); border:1px solid var(--app-border); border-radius:12px; padding:10px 12px; margin-bottom:8px; }}
+div[class*="st-key-cv_"].sel {{ border-color:var(--app-primary); }}
+div[class*="st-key-cvsel_"] {{ background:var(--app-card); border:2px solid var(--app-primary); border-radius:12px; padding:10px 12px; margin-bottom:8px; }}
 
 /* ---------- table ---------- */
 .tw {{ overflow-x:auto; }}
 table.t {{ width:100%; border-collapse:collapse; font-size:13.5px; }}
-table.t th {{ background:{PRIMARY_SOFT}; color:{PRIMARY_DARK}; font-size:12px; font-weight:700; padding:11px 12px; text-align:left; white-space:nowrap; }}
-table.t td {{ padding:9px 12px; border-bottom:1px solid #F0F1FA; color:{TEXT}; }}
-table.t tr:nth-child(odd) td {{ background:#F8F9FE; }}
+table.t th {{ background:var(--app-primary-soft); color:var(--app-primary-dark); font-size:12px; font-weight:700; padding:11px 12px; text-align:left; white-space:nowrap; }}
+table.t td {{ padding:9px 12px; border-bottom:1px solid var(--app-border); color:var(--app-text); }}
+table.t tr:nth-child(odd) td {{ background:var(--app-primary-soft); }}
 table.t .c {{ text-align:center; }}
 
 /* ---------- skill matrix ---------- */
 table.m {{ border-collapse:separate; border-spacing:3px; font-size:12px; }}
-table.m th.sk {{ writing-mode:vertical-rl; transform:rotate(180deg); font-weight:600; color:{MUTED}; padding:4px 0; height:120px; white-space:nowrap; font-size:11.5px; }}
-table.m td.nm {{ padding-right:12px; white-space:nowrap; font-weight:600; color:{TEXT}; text-align:right; }}
-table.m td.cell {{ width:24px; height:24px; border-radius:6px; background:{TRACK}; }}
+table.m th.sk {{ writing-mode:vertical-rl; transform:rotate(180deg); font-weight:600; color:var(--app-muted); padding:4px 0; height:120px; white-space:nowrap; font-size:11.5px; }}
+table.m td.nm {{ padding-right:12px; white-space:nowrap; font-weight:600; color:var(--app-text); text-align:right; }}
+table.m td.cell {{ width:24px; height:24px; border-radius:6px; background:var(--app-track); }}
 
 /* ---------- detail ---------- */
 .dh {{ display:flex; align-items:center; gap:18px; }}
 .dh .av {{ width:72px; height:72px; flex:0 0 72px; font-size:24px; }}
-.dh h2 {{ margin:0; font-size:25px; font-weight:700; color:{TEXT}; padding:0; }}
-.pill {{ display:inline-block; background:{PRIMARY_SOFT}; color:{PRIMARY_DARK}; font-size:12.5px; padding:3px 11px; border-radius:6px; margin:7px 7px 0 0; }}
-.stats {{ margin-top:10px; font-size:13px; color:{MUTED}; }}
-.stats b {{ color:{PRIMARY}; font-size:20px; margin-left:0; }}
+.dh h2 {{ margin:0; font-size:25px; font-weight:700; color:var(--app-text); padding:0; }}
+.pill {{ display:inline-block; background:var(--app-primary-soft); color:var(--app-primary-dark); font-size:12.5px; padding:3px 11px; border-radius:6px; margin:7px 7px 0 0; }}
+.stats {{ margin-top:10px; font-size:13px; color:var(--app-muted); }}
+.stats b {{ color:var(--app-primary); font-size:20px; margin-left:0; }}
 .stats span {{ margin-right:22px; }}
-.rings {{ margin-left:auto; display:flex; gap:20px; flex:0 0 auto; }}
-.ring {{ width:108px; height:108px; border-radius:50%; flex:0 0 108px; position:relative;
-  background: conic-gradient(var(--c) calc(var(--p)*1%), {TRACK} 0); }}
-.ring::after {{ content:""; position:absolute; inset:12px; background:{CARD}; border-radius:50%; }}
+.ring {{ width:108px; height:108px; border-radius:50%; flex:0 0 108px; margin-left:auto; position:relative;
+  background: conic-gradient(var(--c) calc(var(--p)*1%), var(--app-track) 0); }}
+.ring::after {{ content:""; position:absolute; inset:12px; background:var(--app-card); border-radius:50%; }}
 .ring span {{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:2; }}
-.ring b {{ font-size:22px; color:{TEXT}; line-height:1; }}
-.ring small {{ font-size:11px; color:{MUTED}; }}
-.dt {{ font-size:19px; font-weight:700; color:{TEXT}; margin:2px 0 2px 0; }}
-.dm {{ font-size:13px; color:{MUTED}; margin-bottom:10px; }}
-.sec {{ font-size:14px; font-weight:700; color:{PRIMARY_DARK}; margin:16px 0 5px 0; }}
-.fld {{ font-size:14px; margin:3px 0; }} .fld b {{ color:{TEXT}; }}
-.num {{ color:{PRIMARY_DARK}; font-weight:700; }}
+.ring b {{ font-size:22px; color:var(--app-text); line-height:1; }}
+.ring small {{ font-size:11px; color:var(--app-muted); }}
+.dt {{ font-size:19px; font-weight:700; color:var(--app-text); margin:2px 0 2px 0; }}
+.dm {{ font-size:13px; color:var(--app-muted); margin-bottom:10px; }}
+.sec {{ font-size:14px; font-weight:700; color:var(--app-primary-dark); margin:16px 0 5px 0; }}
+.fld {{ font-size:14px; margin:3px 0; }} .fld b {{ color:var(--app-text); }}
+.num {{ color:var(--app-primary-dark); font-weight:700; }}
 .li {{ font-size:14px; margin:4px 0; }}
-.metric {{ font-size:16px; font-weight:700; color:{PRIMARY_DARK}; margin:2px 0 6px 0; }}
-.role {{ font-size:15px; font-weight:700; color:{TEXT}; margin-top:12px; }}
-.subh {{ font-size:12.5px; font-style:italic; color:{MUTED}; margin-bottom:3px; }}
+.metric {{ font-size:16px; font-weight:700; color:var(--app-primary-dark); margin:2px 0 6px 0; }}
+.role {{ font-size:15px; font-weight:700; color:var(--app-text); margin-top:12px; }}
+.subh {{ font-size:12.5px; font-style:italic; color:var(--app-muted); margin-bottom:3px; }}
 .okk {{ color:{SUCCESS}; font-weight:700; }} .bad {{ color:#9AA0C8; }}
 
 /* ---------- empty state ---------- */
 .empty {{ text-align:center; padding:70px 20px; }}
-.empty .ic {{ width:76px; height:76px; border-radius:50%; background:{PRIMARY_SOFT}; margin:0 auto 16px auto;
+.empty .ic {{ width:76px; height:76px; border-radius:50%; background:var(--app-primary-soft); margin:0 auto 16px auto;
   display:flex; align-items:center; justify-content:center; font-size:34px; }}
-.empty h3 {{ font-size:20px; margin:0 0 6px 0; color:{TEXT}; }}
-.empty p {{ color:{MUTED}; font-size:14px; max-width:520px; margin:0 auto; }}
+.empty h3 {{ font-size:20px; margin:0 0 6px 0; color:var(--app-text); }}
+.empty p {{ color:var(--app-muted); font-size:14px; max-width:520px; margin:0 auto; }}
 
 /* ---------- streamlit widgets ---------- */
-[data-testid="stFileUploader"] section {{ background:{CARD}; border:2px dashed #C5CAF0; border-radius:14px; padding:22px 16px; }}
-[data-testid="stFileUploader"] section:hover {{ border-color:{PRIMARY}; background:{PRIMARY_SOFT}; }}
-[data-testid="stFileUploader"] small {{ color:{MUTED}; }}
-.stButton > button, .stDownloadButton > button {{ border-radius:10px; border:1px solid {BORDER}; background:{CARD}; color:{PRIMARY_DARK}; font-weight:600; }}
-.stButton > button:hover, .stDownloadButton > button:hover {{ border-color:{PRIMARY}; color:{PRIMARY}; background:{PRIMARY_SOFT}; }}
-.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {{ background:{PRIMARY}; color:#fff; border-color:{PRIMARY}; padding:.55rem 1.6rem; }}
-.stButton > button[kind="primary"]:hover, .stDownloadButton > button[kind="primary"]:hover {{ background:{PRIMARY_DARK}; color:#fff; }}
-button[data-baseweb="tab"] {{ font-weight:600; color:{MUTED}; }}
-button[data-baseweb="tab"][aria-selected="true"] {{ color:{PRIMARY}; }}
-[data-baseweb="tab-highlight"] {{ background:{PRIMARY} !important; }}
-div[data-testid="stTextInput"] input {{ border-radius:10px; background:{CARD}; border:1px solid {BORDER}; }}
+[data-testid="stFileUploader"] section {{ background:var(--app-card); border:2px dashed #C5CAF0; border-radius:14px; padding:22px 16px; }}
+[data-testid="stFileUploader"] section:hover {{ border-color:var(--app-primary); background:var(--app-primary-soft); }}
+[data-testid="stFileUploader"] small {{ color:var(--app-muted); }}
+.stButton > button, .stDownloadButton > button {{ border-radius:10px; border:1px solid var(--app-border); background:var(--app-card); color:var(--app-primary-dark); font-weight:600; }}
+.stButton > button:hover, .stDownloadButton > button:hover {{ border-color:var(--app-primary); color:var(--app-primary); background:var(--app-primary-soft); }}
+.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {{ background:var(--app-primary); color:#fff; border-color:var(--app-primary); padding:.55rem 1.6rem; }}
+.stButton > button[kind="primary"]:hover, .stDownloadButton > button[kind="primary"]:hover {{ background:var(--app-primary-dark); color:#fff; }}
+button[data-baseweb="tab"] {{ font-weight:600; color:var(--app-muted); }}
+button[data-baseweb="tab"][aria-selected="true"] {{ color:var(--app-primary); }}
+[data-baseweb="tab-highlight"] {{ background:var(--app-primary) !important; }}
+div[data-testid="stTextInput"] input {{ border-radius:10px; background:var(--app-card); border:1px solid var(--app-border); }}
 div[class*="st-key-modebar"] [data-testid="stSegmentedControl"] button, div[class*="st-key-modebar"] label {{ border-radius:22px; }}
-.foot {{ font-size:12px; color:{MUTED}; display:flex; justify-content:space-between; margin-top:14px; }}
+.foot {{ font-size:12px; color:var(--app-muted); display:flex; justify-content:space-between; margin-top:14px; }}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
-
-CSS2 = f"""
-<style>
-[data-testid="stMainBlockContainer"], .block-container {{ padding-top: 0 !important; }}
-[data-testid="stAppViewContainer"] > .main {{ padding-top: 0 !important; }}
-[data-testid="stVerticalBlock"] {{ gap: .7rem; }}
-div[data-testid="stElementContainer"]:has(style) {{ display:none; }}
-.cvc {{ margin-bottom:16px; }}
-h1 a, h2 a, h3 a, [data-testid="stHeaderActionElements"] {{ display:none !important; }}
-
-/* header like the desktop app */
-.hdr {{ position:relative; overflow:hidden; padding:30px 34px; gap:20px; }}
-.hdr::before {{ content:""; position:absolute; width:260px; height:260px; border-radius:50%;
-  background:rgba(255,255,255,.06); left:44%; top:-170px; }}
-.hdr::after {{ content:""; position:absolute; width:340px; height:340px; border-radius:50%;
-  background:rgba(255,255,255,.08); right:-30px; top:30px; }}
-.hdr > * {{ position:relative; z-index:1; }}
-.hdr .logo {{ width:68px; height:68px; border-radius:12px; background:#fff; box-shadow:0 4px 14px rgba(0,0,0,.18); }}
-.hdr .logo .ok {{ right:-7px; bottom:-7px; width:24px; height:24px; line-height:20px; font-size:14px; }}
-.hdr .chip {{ border-radius:9px; background:rgba(255,255,255,.14); padding:10px 16px; }}
-.strip {{ margin-bottom: 18px; }}
-
-/* drop card = the uploader itself */
-.st-key-dropcard [data-testid="stFileUploaderDropzone"] {{
-  height:190px; padding:0; border:1.5px dotted #C5CAF0; border-radius:14px; background-color:{CARD};
-  background-image:url("data:image/svg+xml,DROPSVG"); background-repeat:no-repeat; background-position:center; background-size:contain;
-  position:relative; }}
-.st-key-dropcard [data-testid="stFileUploaderDropzone"]:hover {{ border-color:{PRIMARY}; background-color:{PRIMARY_SOFT}; }}
-.st-key-dropcard [data-testid="stFileUploaderDropzoneInstructions"] {{ display:none; }}
-.st-key-dropcard [data-testid="stFileUploaderDropzone"] button {{ position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }}
-
-/* big indigo "+ Add CVs" button (also an uploader) */
-.st-key-addbtn [data-testid="stFileUploaderDropzone"] {{ padding:0; border:none; background:transparent; }}
-.st-key-addbtn [data-testid="stFileUploaderDropzoneInstructions"] {{ display:none; }}
-.st-key-addbtn [data-testid="stFileUploaderDropzone"] button {{ width:100%; height:48px; background:{PRIMARY}; border:none;
-  border-radius:10px; font-size:0; color:#fff; }}
-.st-key-addbtn [data-testid="stFileUploaderDropzone"] button::after {{ content:"+  Add CVs"; font-size:15px; font-weight:700; color:#fff; }}
-.st-key-addbtn [data-testid="stFileUploaderDropzone"] button > * {{ display:none; }}
-.st-key-addbtn [data-testid="stFileUploaderDropzone"] button:hover {{ background:{PRIMARY_DARK}; }}
-.st-key-addbtn [data-testid="stFileUploader"] > div:last-child {{ display:none; }}
-.st-key-folderbtn [data-testid="stPopoverButton"] {{ width:100%; height:48px; background:{PRIMARY_SOFT}; color:{PRIMARY_DARK};
-  border:none; border-radius:10px; font-weight:700; justify-content:center; }}
-.st-key-folderbtn [data-testid="stPopoverButton"] [data-testid="stIconMaterial"] {{ display:none; }}
-
-/* list card */
-.st-key-listcard {{ background:{CARD}; border:1px solid {BORDER}; border-radius:12px; padding:14px 16px 10px 16px; min-height:520px; }}
-.st-key-rerun button, .st-key-clearall button {{ border:none !important; background:transparent !important; box-shadow:none;
-  padding:0; min-height:0; font-size:13px; font-weight:700; color:{PRIMARY}; }}
-.st-key-clearall button {{ color:{MUTED}; }}
-.st-key-clearall button:hover {{ color:{DANGER}; }}
-.st-key-listcard .hint {{ text-align:center; color:{MUTED}; font-size:13.5px; padding:46px 8px; line-height:1.7; }}
-
-/* pill tabs */
-.st-key-modebar [data-testid="stButtonGroup"] > div[role="radiogroup"] {{ background:#E9ECF8; border-radius:12px; padding:4px; gap:2px; display:inline-flex; }}
-.st-key-modebar button[data-variant="segmented_control"] {{ background:transparent; border:none; border-radius:9px; padding:9px 24px; box-shadow:none; }}
-.st-key-modebar button[data-variant="segmented_control"] p {{ color:#33385f; font-weight:700; font-size:14px; }}
-.st-key-modebar button[data-variant="segmented_control"][aria-checked="true"] {{ background:{PRIMARY}; }}
-.st-key-modebar button[data-variant="segmented_control"][aria-checked="true"] p {{ color:#fff; }}
-
-/* download button */
-.st-key-dl_on [data-testid="stPopoverButton"], .st-key-dl_off [data-testid="stPopoverButton"] {{ height:46px; border:none; border-radius:10px; font-weight:700; justify-content:center; }}
-.st-key-dl_on [data-testid="stPopoverButton"] {{ background:{PRIMARY}; color:#fff; }}
-.st-key-dl_on [data-testid="stPopoverButton"] p {{ color:#fff; font-weight:700; }}
-.st-key-dl_off [data-testid="stPopoverButton"] {{ background:#E9EBF5; color:#A3A9C9; }}
-.st-key-dl_off [data-testid="stPopoverButton"] p {{ color:#A3A9C9; font-weight:700; }}
-.st-key-dl_on [data-testid="stIconMaterial"], .st-key-dl_off [data-testid="stIconMaterial"] {{ display:none; }}
-
-.foot2 {{ display:flex; justify-content:space-between; font-size:12.5px; color:{MUTED}; margin-top:6px; }}
-.foot2 .r {{ color:#9AA0C8; font-size:12px; }}
-</style>
-"""
-DROP_SVG = (
-    "%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='190' viewBox='0 0 420 190'%3E"
-    "%3Ccircle cx='210' cy='46' r='28' fill='%23EEF0FF'/%3E"
-    "%3Cpath d='M210 33 v26 M199 44 l11 -11 l11 11' stroke='%234F46E5' stroke-width='4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E"
-    "%3Cpath d='M197 66 h26' stroke='%234F46E5' stroke-width='4' stroke-linecap='round'/%3E"
-    "%3Ctext x='210' y='108' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='19' font-weight='700' fill='%231E2140'%3EAdd your CVs%3C/text%3E"
-    "%3Ctext x='210' y='132' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='13.5' fill='%236C7293'%3EClick to browse — or drop files here%3C/text%3E"
-    "%3Ctext x='210' y='154' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='12' fill='%239AA0C8'%3EPDF · DOCX · DOC · RTF · ODT · TXT · PNG · JPG%3C/text%3E"
-    "%3C/svg%3E"
-)
-st.markdown(CSS2.replace("DROPSVG", DROP_SVG), unsafe_allow_html=True)
-
-CSS3 = f"""
-<style>
-/* tab strip like the desktop app: bold dark text, indigo active tab + underline.
-   Works with both old (button) and new (div) Streamlit tab markup, and with any theme colour. */
-[role="tablist"] {{ gap:8px; border-bottom:2px solid {BORDER}; }}
-[data-baseweb="tab-border"] {{ background:{BORDER} !important; }}
-[data-baseweb="tab-highlight"], .react-aria-SelectionIndicator {{ background:{PRIMARY} !important; background-color:{PRIMARY} !important; border-color:{PRIMARY} !important; height:3px !important; }}
-[role="tab"] {{ background:transparent !important; padding:10px 18px; color:#33385F !important; cursor:pointer; }}
-[role="tab"] p, [role="tab"] div, [role="tab"] span {{ color:inherit !important; font-weight:700 !important; font-size:15px !important; }}
-[role="tab"][aria-selected="true"] {{ color:{PRIMARY} !important; }}
-[role="tab"]:hover {{ color:{PRIMARY} !important; background:{PRIMARY_SOFT} !important; }}
-
-/* target skills: sits on the right of the tab strip, label beside the box */
-.st-key-combwrap {{ position:relative; }}
-.st-key-targetbox {{ position:absolute; right:0; top:-2px; width:min(430px, 46%); z-index:20; }}
-.st-key-targetbox [data-testid="stHorizontalBlock"] {{ align-items:center; gap:.6rem; }}
-.tlab {{ font-weight:700; font-size:13px; color:{MUTED}; text-align:right; white-space:nowrap; }}
-.st-key-targetbox input {{ height:40px; }}
-div[data-testid="stTextInput"] [data-baseweb="input"], div[data-testid="stTextInput"] [data-baseweb="base-input"] {{ border-radius:10px; border:1px solid {BORDER} !important; background:{CARD}; }}
-div[data-testid="stTextInput"] [data-baseweb="input"]:focus-within {{ border-color:{PRIMARY} !important; box-shadow:0 0 0 2px {PRIMARY_SOFT}; }}
-@media (max-width: 900px) {{
-  .st-key-targetbox {{ position:static; width:100%; margin-bottom:8px; }}
-}}
-</style>
-"""
-st.markdown(CSS3, unsafe_allow_html=True)
-
-EMPTY_SVG = """<svg width="250" height="190" viewBox="0 0 250 190" xmlns="http://www.w3.org/2000/svg">
-<ellipse cx="125" cy="170" rx="62" ry="8" fill="#E4E6F3"/>
-<rect x="38" y="22" width="130" height="140" rx="8" fill="#E7E9FA"/>
-<rect x="50" y="14" width="136" height="146" rx="9" fill="#fff" stroke="#DADDF2" stroke-width="1.5"/>
-<circle cx="78" cy="48" r="16" fill="#EEF0FF"/><circle cx="78" cy="44" r="5.5" fill="#4F46E5"/>
-<path d="M67 58 q11 -13 22 0 z" fill="#4F46E5"/>
-<rect x="103" y="36" width="58" height="7" rx="3.5" fill="#4F46E5" opacity=".75"/>
-<rect x="103" y="49" width="34" height="6" rx="3" fill="#DADDF2"/>
-<rect x="62" y="80" width="112" height="6" rx="3" fill="#E2E5F3"/>
-<rect x="62" y="95" width="112" height="6" rx="3" fill="#E2E5F3"/>
-<rect x="62" y="110" width="112" height="6" rx="3" fill="#E2E5F3"/>
-<rect x="62" y="125" width="70" height="6" rx="3" fill="#E2E5F3"/>
-<rect x="62" y="141" width="34" height="9" rx="4" fill="#E7E9FA"/><rect x="100" y="141" width="44" height="9" rx="4" fill="#CFF3E6"/>
-<circle cx="190" cy="128" r="25" fill="#4F46E5" stroke="#fff" stroke-width="4"/>
-<path d="M190 116 v24 M178 128 h24" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>"""
-
-
+ 
+ 
 # ------------------------------------------------------------
 # small helpers (same behaviour as the desktop app)
 # ------------------------------------------------------------
 def esc(x):
     return html.escape(str(x if x is not None else ""))
-
-
+ 
+ 
 def shorten(text, limit):
     text = text or ""
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
-
-
+ 
+ 
 def initials(text):
     words = re.findall(r"[A-Za-zÀ-ÿ]+", text or "")
     if not words:
@@ -310,34 +203,34 @@ def initials(text):
     if len(words) == 1:
         return words[0][:2].upper()
     return (words[0][0] + words[-1][0]).upper()
-
-
+ 
+ 
 def avatar_color(key):
     return AVATAR_COLORS[sum(ord(ch) for ch in (key or "?")) % len(AVATAR_COLORS)]
-
-
+ 
+ 
 def level_color(p):
     return SUCCESS if p >= 75 else WARNING if p >= 50 else DANGER
-
-
+ 
+ 
 def pct_text(v):
     t = f"{v + 1e-9:.1f}"
     return (t[:-2] if t.endswith(".0") else t) + "%"
-
-
+ 
+ 
 def _mix(c1, c2, t):
     a = [int(c1.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
     b = [int(c2.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
     return "#%02x%02x%02x" % tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
-
-
+ 
+ 
 def chips(items, bg, fg):
     if not items:
         return ""
     return '<div class="chips2">' + "".join(
         f'<span class="c2" style="--bg:{bg};--fg:{fg}">{esc(i)}</span>' for i in items) + "</div>"
-
-
+ 
+ 
 def bar_rows(items, color=PRIMARY, label_w=172, fmt=None, color_fn=None, max_value=None):
     if not items:
         return '<div class="muted">Nothing to show yet.</div>'
@@ -351,21 +244,23 @@ def bar_rows(items, color=PRIMARY, label_w=172, fmt=None, color_fn=None, max_val
             f'<div class="track"><div class="fill" style="width:{w:.1f}%;--c:{c}"></div></div>'
             f'<div class="num">{esc(fmt(value) if fmt else value)}</div></div>')
     return "".join(out)
-
-
+ 
+ 
 def card(title, subtitle, body):
     sub = f'<div class="sub">{esc(subtitle)}</div>' if subtitle else ""
     return f'<div class="card"><h3>{esc(title)}</h3>{sub}{body}</div>'
-
-
+ 
+ 
 def empty_state(title, text, icon="➕"):
-    art = EMPTY_SVG if icon == "➕" else f'<div class="ic">{icon}</div>'
-    st.markdown(f'<div class="empty" style="padding-top:60px">{art}<h3 style="font-size:24px;margin-top:12px">{esc(title)}</h3>'
-                f'<p>{esc(text)}</p></div>', unsafe_allow_html=True)
-
+    st.markdown(f'<div class="empty"><div class="ic">{icon}</div><h3>{esc(title)}</h3><p>{esc(text)}</p></div>',
+                unsafe_allow_html=True)
+ 
+ 
+import json
+import streamlit.components.v1 as components
 
 # ------------------------------------------------------------
-# state
+# state & persistence
 # ------------------------------------------------------------
 S = st.session_state
 S.setdefault("entries", [])
@@ -374,196 +269,269 @@ S.setdefault("selected", None)
 S.setdefault("uploader_key", 0)
 S.setdefault("notice", None)
 
-
-SUPPORTED = {".pdf", ".docx", ".doc", ".rtf", ".odt", ".txt", ".png", ".jpg", ".jpeg",
-             ".pptx", ".xlsx", ".xls", ".csv"}
-
-
-def run_analysis(entry):
-    suffix = Path(entry["name"]).suffix
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(entry["data"])
-        path = tmp.name
-    try:
-        analysis = core.analyze_resume(path)
-        analysis["_id"] = entry["id"]
-        analysis["filename"] = entry["name"]
-        analysis["file"] = entry["name"]
-        entry.update(status="done", analysis=analysis, error=None)
-    except Exception as error:  # shown on the red card, like the desktop app
-        entry.update(status="error", analysis=None, error=str(error))
-    finally:
+def save_current_state():
+    """Save analysis state to browser localStorage to prevent accidental data loss."""
+    if S.entries:
         try:
-            os.unlink(path)
-        except OSError:
+            # Prepare serializable state
+            state_data = {
+                "entries": [{
+                    "id": e["id"],
+                    "sig": list(e["sig"]) if isinstance(e.get("sig"), (list, tuple)) else e.get("sig"),
+                    "name": e["name"],
+                    "status": e["status"],
+                    "analysis": e["analysis"],
+                    "error": e["error"]
+                } for e in S.entries],
+                "next_id": S.next_id,
+                "selected": S.selected
+            }
+            json_str = json.dumps(state_data)
+            components.html(f"""
+            <script>
+                try {{
+                    localStorage.setItem("resume_analyzer_session", JSON.stringify({json.dumps(json_str)}));
+                }} catch(e) {{ console.error("Could not save session to localStorage", e); }}
+            </script>
+            """, height=0)
+        except Exception as err:
             pass
 
+# Check and render "Restore session" banner if localStorage has saved state
+restore_banner_html = """
+<div id="restore-banner" style="display:none; background:#EEF0FF; border:1px solid #4F46E5; padding:10px 16px; border-radius:8px; margin-bottom:14px; align-items:center; justify-content:space-between;">
+    <span style="color:#1E2140; font-size:13.5px;"><b>Restored session found!</b> Previous analysis data is available.</span>
+    <div>
+        <button onclick="restoreSession()" style="background:#4F46E5; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-weight:600; margin-right:8px;">Restore Session</button>
+        <button onclick="dismissBanner()" style="background:transparent; color:#6C7293; border:1px solid #C5CAF0; padding:6px 12px; border-radius:6px; cursor:pointer;">Dismiss</button>
+    </div>
+</div>
+<script>
+    const saved = localStorage.getItem("resume_analyzer_session");
+    if (saved && !sessionStorage.getItem("restore_dismissed")) {
+        const banner = document.getElementById("restore-banner");
+        if (banner) banner.style.display = "flex";
+    }
+    function restoreSession() {
+        const saved = localStorage.getItem("resume_analyzer_session");
+        if (saved) {
+            // Signal to python via custom URL param or trigger reload
+            const data = JSON.parse(saved);
+            const url = new URL(window.location.href);
+            url.searchParams.set("restore_data", encodeURIComponent(data));
+            window.location.href = url.toString();
+        }
+    }
+    function dismissBanner() {
+        sessionStorage.setItem("restore_dismissed", "true");
+        const banner = document.getElementById("restore-banner");
+        if (banner) banner.style.display = "none";
+    }
+</script>
+"""
+components.html(restore_banner_html, height=50)
 
-def analyse_uploads(items):
-    """items: list of (file name, bytes)."""
+# Check for restore query param
+if "restore_data" in st.query_params:
+    try:
+        raw_data = st.query_params.get("restore_data")
+        import urllib.parse
+        decoded = urllib.parse.unquote(raw_data)
+        restored = json.loads(json.loads(decoded)) if isinstance(decoded, str) else json.loads(decoded)
+        if isinstance(restored, dict) and "entries" in restored:
+            # Convert back signatures to tuples
+            for e in restored["entries"]:
+                if isinstance(e.get("sig"), list):
+                    e["sig"] = tuple(e["sig"])
+            S.entries = restored["entries"]
+            S.next_id = restored.get("next_id", len(S.entries) + 1)
+            S.selected = restored.get("selected")
+            S.notice = ("success", "Session restored from browser storage!")
+            # Clear restore query param
+            st.query_params.clear()
+            st.rerun()
+    except Exception as e:
+        st.query_params.clear()
+
+ 
+ 
+def analyse_uploads(files):
     known = {e["sig"] for e in S.entries}
     added = dup = 0
-    for name, data in items:
-        sig = (name, len(data))
+    for f in files:
+        sig = (f.name, f.size)
         if sig in known:
             dup += 1
             continue
         known.add(sig)
-        entry = {"id": S.next_id, "sig": sig, "name": name, "data": data,
-                 "status": "queued", "analysis": None, "error": None}
+        entry = {"id": S.next_id, "sig": sig, "name": f.name, "status": "done", "analysis": None, "error": None}
         S.next_id += 1
-        run_analysis(entry)
+        suffix = Path(f.name).suffix
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(f.getbuffer())
+            path = tmp.name
+        try:
+            analysis = core.analyze_resume(path)
+            analysis["_id"] = entry["id"]
+            analysis["filename"] = f.name
+            analysis["file"] = f.name
+            entry["analysis"] = analysis
+        except Exception as error:  # shown on the red card, like the desktop app
+            entry["status"], entry["error"] = "error", str(error)
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
         S.entries.append(entry)
         added += 1
         if S.selected is None and entry["status"] == "done":
             S.selected = entry["id"]
+    save_current_state()
     msg = f"Added {added} CV{'s' if added != 1 else ''} — analysis finished."
     if dup:
         msg += f"  ({dup} already in the list)"
     S.notice = ("success" if added else "warning",
                 msg if added else "Those CVs are already in your list.")
-
-
-def unzip_items(zf_file):
-    import zipfile
-    items = []
-    with zipfile.ZipFile(zf_file) as z:
-        for info in z.infolist():
-            if info.is_dir() or Path(info.filename).name.startswith((".", "~$")):
-                continue
-            if Path(info.filename).suffix.lower() in SUPPORTED:
-                items.append((Path(info.filename).name, z.read(info)))
-    return items
-
-
+ 
+ 
 def get_entry(eid):
     return next((e for e in S.entries if e["id"] == eid), None)
-
-
+ 
+ 
 done = [e for e in S.entries if e["status"] == "done" and e["analysis"]]
-required = core.parse_required_skills(S.get("target", "")) if S.get("target") else []
-
-
-def ats(analysis):
-    """ATS estimate for one CV (uses the target skills when typed)."""
-    return core.calculate_ats(analysis, required)
-
-
+ 
 # ------------------------------------------------------------
 # header
 # ------------------------------------------------------------
-LOGO = ('<svg width="40" height="40" viewBox="0 0 40 40"><path d="M10 5h14l8 8v22H10z" fill="#EEF0FF" stroke="#4F46E5" '
-        'stroke-width="2.4" stroke-linejoin="round"/><path d="M24 5v8h8" fill="none" stroke="#4F46E5" stroke-width="2.4"/>'
-        '<path d="M15 20h12M15 25h12M15 30h8" stroke="#4F46E5" stroke-width="2.2" stroke-linecap="round"/></svg>')
+avg = sum(e["analysis"]["completeness"] for e in done) / len(done) if done else 0
 st.markdown(
-    f'<div class="hdr"><div class="logo">{LOGO}<span class="ok">✓</span></div>'
+    f'<div class="hdr"><div class="logo">📄<span class="ok">✓</span></div>'
     f'<div><h1>{esc(core.APP_TITLE)}</h1>'
     f'<p>Add one or many CVs, analyze them together, and download a Word or Excel report.</p></div>'
-    f'<div class="chips"><span class="chip"><b>{len(S.entries)}</b>CVs loaded</span>'
-    f'<span class="chip"><b>{len(done)}</b>analyzed</span></div></div>'
+    f'<div class="chips"><span class="chip"><b>{len(done)}</b>CVs analyzed</span>'
+    f'<span class="chip"><b>{avg:.0f}%</b>avg. complete</span></div></div>'
     f'<div class="strip"></div>', unsafe_allow_html=True)
-
+ 
 if S.notice:
     kind, text = S.notice
     {"success": st.success, "warning": st.warning}.get(kind, st.info)(text)
     S.notice = None
-
+ 
 left, right = st.columns([1, 2.7], gap="large")
-
+ 
 # ------------------------------------------------------------
 # LEFT: add + list
 # ------------------------------------------------------------
 with left:
-    TYPES = ["pdf", "docx", "doc", "rtf", "odt", "txt", "png", "jpg", "jpeg", "pptx", "xlsx", "xls", "csv"]
-    with st.container(key="dropcard"):
-        up1 = st.file_uploader("Add CVs", accept_multiple_files=True, label_visibility="collapsed",
-                               type=TYPES, key=f"upa_{S.uploader_key}")
-    b1c, b2c = st.columns(2)
-    with b1c:
-        with st.container(key="addbtn"):
-            up2 = st.file_uploader("Add CVs button", accept_multiple_files=True, label_visibility="collapsed",
-                                   type=TYPES, key=f"upb_{S.uploader_key}")
-    with b2c:
-        with st.container(key="folderbtn"):
-            with st.popover("Add Folder", use_container_width=True):
-                st.caption("Put your CV folder into a .zip file and upload it here.")
-                zp = st.file_uploader("Folder (.zip)", type=["zip"], key=f"zip_{S.uploader_key}")
-
-    items = [(f.name, f.getvalue()) for f in (up1 or []) + (up2 or [])]
-    if zp is not None:
-        try:
-            items += unzip_items(zp)
-        except Exception:
-            S.notice = ("warning", "That zip file could not be opened.")
-    if items:
+    st.markdown(
+        f'<div style="text-align:center;font-weight:700;font-size:16px;margin-bottom:2px">Drop your CVs here</div>'
+        f'<div style="text-align:center;color:{MUTED};font-size:13px">or click Browse — add as many as you like</div>',
+        unsafe_allow_html=True)
+    uploads = st.file_uploader(
+        "Add CVs", accept_multiple_files=True, label_visibility="collapsed",
+        type=["pdf", "docx", "doc", "rtf", "odt", "txt", "png", "jpg", "jpeg", "pptx", "xlsx", "xls", "csv"],
+        key=f"up_{S.uploader_key}")
+    if uploads:
         with st.spinner("Reading your CVs…"):
-            analyse_uploads(items)
+            analyse_uploads(uploads)
         S.uploader_key += 1
         st.rerun()
-
-    with st.container(key="listcard"):
-        c1, c2, c3 = st.columns([1.5, 0.6, 0.8])
-        c1.markdown(f'<span style="font-weight:700;font-size:16px">Your CVs</span>'
-                    f'<span class="badge">{len(S.entries)}</span>', unsafe_allow_html=True)
-        if c2.button("Re-run", key="rerun", disabled=not S.entries):
-            with st.spinner("Analyzing again…"):
-                for e in S.entries:
-                    run_analysis(e)
-            st.rerun()
-        if c3.button("Clear all", key="clearall", disabled=not S.entries):
-            S.entries, S.selected = [], None
-            st.rerun()
-
-        if not S.entries:
-            st.markdown('<div class="hint">No CVs yet.<br>Drop files on the box above<br>or click Add CVs to choose them.</div>',
-                        unsafe_allow_html=True)
-
-        for e in S.entries:
-            sel = e["id"] == S.selected
-            with st.container(key=f"{'cvsel' if sel else 'cv'}_{e['id']}"):
-                if e["status"] == "done":
-                    a = e["analysis"]
-                    label = core.candidate_label(a)
-                    pct = a["completeness"]
-                    st.markdown(
-                        f'<div class="cvc"><div class="av" style="--c:{avatar_color(label)}">{esc(initials(label))}</div>'
-                        f'<div style="flex:1;min-width:0"><div class="t">{esc(shorten(label, 30))}</div>'
-                        f'<div class="s">{pct_text(pct)} complete · ATS {ats(a)["score"]:.0f} · {len(a["all_skills"])} skills</div>'
-                        f'<div class="pbar"><i style="width:{pct}%;--c:{level_color(pct)}"></i></div></div></div>',
-                        unsafe_allow_html=True)
-                else:
-                    st.markdown(
-                        f'<div class="cvc"><div class="av" style="--c:{DANGER}">!</div><div style="flex:1;min-width:0">'
-                        f'<div class="t">{esc(shorten(e["name"], 30))}</div>'
-                        f'<div class="s" style="color:{DANGER}">Could not be analyzed</div></div></div>',
-                        unsafe_allow_html=True)
-                b1, b2 = st.columns(2)
-                if b1.button("Open", key=f"open_{e['id']}", use_container_width=True):
-                    S.selected = e["id"]
-                    S["mode"] = "Candidate Detail"
-                    st.rerun()
-                if b2.button("Remove", key=f"rm_{e['id']}", use_container_width=True):
-                    S.entries = [x for x in S.entries if x["id"] != e["id"]]
-                    if S.selected == e["id"]:
-                        S.selected = next((x["id"] for x in S.entries if x["status"] == "done"), None)
-                    st.rerun()
-
+ 
+    c1, c2, c3 = st.columns([1.2, 0.7, 0.8])
+    c1.markdown(f'<span style="font-weight:700;font-size:16px">Your CVs</span>'
+                f'<span class="badge">{len(S.entries)}</span>', unsafe_allow_html=True)
+    if c3.button("Clear all", use_container_width=True, disabled=not S.entries):
+        S.entries, S.selected = [], None
+        save_current_state()
+        st.rerun()
+ 
+    if not S.entries:
+        st.markdown(f'<div class="card muted" style="text-align:center;padding:34px 16px">No CVs yet.<br>'
+                    f'Drop files on the box above<br>or click Browse to choose them.</div>',
+                    unsafe_allow_html=True)
+ 
+    for e in S.entries:
+        sel = e["id"] == S.selected
+        with st.container(key=f"{'cvsel' if sel else 'cv'}_{e['id']}"):
+            if e["status"] == "done":
+                a = e["analysis"]
+                label = core.candidate_label(a)
+                pct = a["completeness"]
+                st.markdown(
+                    f'<div class="cvc"><div class="av" style="--c:{avatar_color(label)}">{esc(initials(label))}</div>'
+                    f'<div style="flex:1;min-width:0"><div class="t">{esc(shorten(label, 30))}</div>'
+                    f'<div class="s">{pct_text(pct)} complete · {len(a["all_skills"])} skills</div>'
+                    f'<div class="pbar"><i style="width:{pct}%;--c:{level_color(pct)}"></i></div></div></div>',
+                    unsafe_allow_html=True)
+            else:
+                st.markdown(
+                    f'<div class="cvc"><div class="av" style="--c:{DANGER}">!</div><div style="flex:1;min-width:0">'
+                    f'<div class="t">{esc(shorten(e["name"], 30))}</div>'
+                    f'<div class="s" style="color:{DANGER}">Could not be analyzed</div></div></div>',
+                    unsafe_allow_html=True)
+            b1, b2 = st.columns(2)
+            if b1.button("Open", key=f"open_{e['id']}", use_container_width=True):
+                S.selected = e["id"]
+                S["mode"] = "Candidate Detail"
+                st.rerun()
+            if b2.button("Remove", key=f"rm_{e['id']}", use_container_width=True):
+                S.entries = [x for x in S.entries if x["id"] != e["id"]]
+                if S.selected == e["id"]:
+                    S.selected = next((x["id"] for x in S.entries if x["status"] == "done"), None)
+                save_current_state()
+                st.rerun()
+ 
 # ------------------------------------------------------------
 # RIGHT: analysis
 # ------------------------------------------------------------
 with right:
-    top_l, top_r = st.columns([3, 1])
+    top_l, top_r = st.columns([2.2, 1])
     with top_l:
         with st.container(key="modebar"):
             mode = st.segmented_control("View", ["Combined Analysis", "Candidate Detail"],
                                         default="Combined Analysis", key="mode",
                                         label_visibility="collapsed") or "Combined Analysis"
     with top_r:
-        export_slot = st.container(key="dl_on" if done else "dl_off")
+        export_slot = st.container()
+ 
+    target_text = ""
+    jd_text = ""
+    if mode == "Combined Analysis":
+        t1, t2 = st.columns([2.2, 1])
+        target_text = t2.text_input("Target skills", placeholder="e.g. Python, SQL, Power BI",
+                                    key="target", help="Type the skills you want. Each CV gets a match %.")
 
+        # Full JD paste area with skill extraction
+        with st.expander("📋 Paste Full Job Description (Optional)", expanded=False):
+            jd_text = st.text_area(
+                "Job Description",
+                placeholder="Paste the full job description here...",
+                height=200,
+                key="jd_text",
+                help="Paste a full job description. Click 'Extract Skills' to populate target skills from the JD."
+            )
+            if st.button("🔍 Extract Skills from JD", key="extract_jd_skills", use_container_width=True):
+                if jd_text.strip():
+                    jd_skills = core.extract_skills_by_category(jd_text)
+                    # Flatten skills from all categories
+                    all_jd_skills = []
+                    for cat, skills in jd_skills.items():
+                        all_jd_skills.extend(skills)
+                    if all_jd_skills:
+                        # Update session state target skills
+                        st.session_state.target = ", ".join(all_jd_skills)
+                        st.success(f"Extracted {len(all_jd_skills)} skills from JD!")
+                        st.rerun()
+                    else:
+                        st.warning("No recognized skills found in the job description.")
+                else:
+                    st.warning("Please paste a job description first.")
+
+    # Use target from session state (may have been updated by JD extraction)
     required = core.parse_required_skills(S.get("target", "")) if S.get("target") else []
     combined = core.build_combined_analysis([e["analysis"] for e in done], required) if done else None
-
+ 
     # ---------- download report ----------
     with export_slot:
         with st.popover("↓  Download Report", use_container_width=True):
@@ -588,7 +556,7 @@ with right:
                                        file_name=core.default_report_name(len(analyses)) + key[1], mime=key[2])
                 except Exception as err:
                     st.error(f"Export error: {err}")
-
+ 
     # ---------- COMBINED ----------
     if mode == "Combined Analysis":
         if not done:
@@ -601,21 +569,13 @@ with right:
                             "shared and distinctive skills — and a Word or Excel report to download.")
         else:
             count = combined["count"]
-            with st.container(key="combwrap"):
-                with st.container(key="targetbox"):
-                    tl, ti = st.columns([0.8, 2.4])
-                    tl.markdown('<div class="tlab">Target skills</div>', unsafe_allow_html=True)
-                    ti.text_input("Target skills", placeholder="e.g. Python, SQL, Power BI",
-                                  key="target", label_visibility="collapsed")
-                t_dash, t_cmp, t_mat = st.tabs(["Dashboard", "Compare Candidates", "Skill Matrix"])
-
+            t_dash, t_cmp, t_mat = st.tabs(["Dashboard", "Compare Candidates", "Skill Matrix"])
+ 
             # ---- dashboard ----
             with t_dash:
-                k = st.columns(5)
-                avg_ats = sum(ats(e["analysis"])["score"] for e in done) / len(done)
+                k = st.columns(4)
                 kp = [("CVs analyzed", str(count), PRIMARY, False),
                       ("Avg. complete", f"{combined['avg_completeness']:.1f}%", SUCCESS, False),
-                      ("Avg. ATS", f"{avg_ats:.1f}", PRIMARY_DARK, False),
                       ("Unique skills", str(combined["total_unique_skills"]), ACCENT, False),
                       ("Top area", combined["top_area"], WARNING, len(combined["top_area"]) > 12)]
                 for col, (cap, val, c, small) in zip(k, kp):
@@ -632,18 +592,11 @@ with right:
                                          lambda v: f"{int(v)}/{count}", max_value=count)), unsafe_allow_html=True)
                 st.write("")
                 by_c = sorted(combined["rows"], key=lambda r: (-r["completeness"], r["label"].lower()))
-                pc1, pc2 = st.columns(2)
-                pc1.markdown(card("Profile completeness",
-                                  "How many CV sections were found for each candidate",
-                                  bar_rows([(r["label"], r["completeness"]) for r in by_c[:12]], label_w=130,
-                                           fmt=lambda v: f"{v:.1f}%", color_fn=level_color, max_value=100)),
-                             unsafe_allow_html=True)
-                by_a = sorted(combined["rows"], key=lambda r: (-ats(r["analysis"])["score"], r["label"].lower()))
-                pc2.markdown(card("ATS score",
-                                  "How easily an applicant tracking system can read each CV (out of 100)",
-                                  bar_rows([(r["label"], ats(r["analysis"])["score"]) for r in by_a[:12]], label_w=130,
-                                           fmt=lambda v: f"{v:.0f}", color_fn=level_color, max_value=100)),
-                             unsafe_allow_html=True)
+                st.markdown(card("Profile completeness",
+                                 "How many CV sections were found for each candidate",
+                                 bar_rows([(r["label"], r["completeness"]) for r in by_c[:12]], label_w=210,
+                                          fmt=lambda v: f"{v:.1f}%", color_fn=level_color, max_value=100)),
+                            unsafe_allow_html=True)
                 st.write("")
                 c1, c2 = st.columns(2)
                 common = chips(combined["common_skills"], "#D8F5EE", "#0B7A57") or \
@@ -666,17 +619,17 @@ with right:
                                      + chips(skills[:14], _mix(col, "#FFFFFF", .86), _mix(col, "#000000", .3)))
                     ub = "".join(parts)
                 c2.markdown(card("Distinctive skills", "Skills that only one candidate has", ub), unsafe_allow_html=True)
-
+ 
             # ---- compare ----
             with t_cmp:
                 f1, f2, f3 = st.columns([2.2, 1.2, 1])
                 query = f1.text_input("Filter", placeholder="Filter by name, skill, role or career area…",
                                       label_visibility="collapsed").lower().strip()
                 has_match = bool(combined["required"])
-                sort_opts = ["Rank", "Candidate", "Email", "Phone", "Completeness", "ATS", "Skills", "Career Area"] + \
+                sort_opts = ["Rank", "Candidate", "Email", "Phone", "Completeness", "Skills", "Career Area"] + \
                             (["Match"] if has_match else [])
                 sort_by = f2.selectbox("Sort by", sort_opts, label_visibility="collapsed")
-                desc = f3.toggle("Descending", value=sort_by in ("Completeness", "ATS", "Skills", "Match"))
+                desc = f3.toggle("Descending", value=sort_by in ("Completeness", "Skills", "Match"))
                 rows = []
                 for r in combined["rows"]:
                     hay = " ".join([r["label"], r["email"], r["filename"], r["top_area"]]
@@ -685,37 +638,88 @@ with right:
                         rows.append(r)
                 keyf = {"Rank": lambda r: r["rank"], "Candidate": lambda r: r["label"].lower(),
                         "Email": lambda r: (r["email"] or "~").lower(), "Phone": lambda r: r["phone"] or "~",
-                        "Completeness": lambda r: r["completeness"],
-                        "ATS": lambda r: ats(r["analysis"])["score"], "Skills": lambda r: r["skill_count"],
+                        "Completeness": lambda r: r["completeness"], "Skills": lambda r: r["skill_count"],
                         "Career Area": lambda r: r["top_area"].lower(),
                         "Match": lambda r: r["match_pct"] if r["match_pct"] is not None else -1}[sort_by]
                 rows.sort(key=keyf, reverse=desc)
-                head = ["#", "Candidate", "Email", "Phone", "Completeness", "ATS", "Skills", "Career Area"] + \
-                       (["Match"] if has_match else [])
-                body = []
-                for r in rows:
-                    cells = [f'<td class="c">{r["rank"]}</td>',
-                             f'<td><b>{esc(r["label"])}</b></td>', f'<td>{esc(r["email"] or "—")}</td>',
-                             f'<td>{esc(r["phone"] or "—")}</td>',
-                             f'<td class="c" style="color:{level_color(r["completeness"])};font-weight:700">'
-                             f'{r["completeness"]:.1f}%</td>',
-                             f'<td class="c" style="color:{level_color(ats(r["analysis"])["score"])};font-weight:700">'
-                             f'{ats(r["analysis"])["score"]:.0f}</td>',
-                             f'<td class="c">{r["skill_count"]}</td>', f'<td>{esc(r["top_area"])}</td>']
-                    if has_match:
-                        cells.append(f'<td class="c" style="color:{level_color(r["match_pct"])};font-weight:700">'
-                                     f'{r["match_pct"]:.0f}%  ({len(r["matched"])}/{len(combined["required"])})</td>')
-                    body.append("<tr>" + "".join(cells) + "</tr>")
-                info = f"{len(rows)} of {len(combined['rows'])} CVs"
-                if has_match and combined["rows"]:
-                    best = combined["rows"][0]
-                    info += f"  ·  Best: {shorten(best['label'], 18)} ({best['match_pct']:.0f}%)"
-                st.markdown(
-                    f'<div class="card" style="padding:6px 6px 12px 6px"><div class="tw"><table class="t"><thead><tr>'
-                    + "".join(f"<th>{h}</th>" for h in head) + "</tr></thead><tbody>" + "".join(body)
-                    + f'</tbody></table></div><div class="muted" style="padding:10px 12px 0 12px">{esc(info)}  ·  '
-                      f'Use "Open" on a candidate card to see the full profile.</div></div>', unsafe_allow_html=True)
 
+                # Build DataFrame for st.dataframe with row selection
+                import pandas as pd
+                df_data = []
+                for r in rows:
+                    row = {
+                        "#": r["rank"],
+                        "Candidate": r["label"],
+                        "Email": r["email"] or "—",
+                        "Phone": r["phone"] or "—",
+                        "Completeness": r["completeness"],
+                        "Skills": r["skill_count"],
+                        "Career Area": r["top_area"],
+                    }
+                    if has_match:
+                        row["Match"] = f'{r["match_pct"]:.0f}%  ({len(r["matched"])}/{len(combined["required"])})'
+                        row["Match_Pct"] = r["match_pct"]  # for sorting/progress bar
+                    row["_id"] = r.get("entry_id")  # store id for selection
+                    df_data.append(row)
+
+                if df_data:
+                    df = pd.DataFrame(df_data)
+
+                    # Configure columns
+                    col_config = {
+                        "#": st.column_config.NumberColumn("#", width="small"),
+                        "Candidate": st.column_config.TextColumn("Candidate", width="medium"),
+                        "Email": st.column_config.TextColumn("Email", width="medium"),
+                        "Phone": st.column_config.TextColumn("Phone", width="small"),
+                        "Completeness": st.column_config.ProgressColumn(
+                            "Completeness",
+                            min_value=0,
+                            max_value=100,
+                            format="%.1f%%",
+                            width="medium",
+                        ),
+                        "Skills": st.column_config.NumberColumn("Skills", width="small"),
+                        "Career Area": st.column_config.TextColumn("Career Area", width="medium"),
+                    }
+                    if has_match:
+                        col_config["Match"] = st.column_config.ProgressColumn(
+                            "Match",
+                            min_value=0,
+                            max_value=100,
+                            format="%d%%",
+                            width="medium",
+                        )
+                        col_config["Match_Pct"] = None  # hide
+                        col_config["_id"] = None  # hide
+
+                    # Display interactive dataframe with row selection
+                    event = st.dataframe(
+                        df,
+                        column_config=col_config,
+                        use_container_width=True,
+                        hide_index=True,
+                        on_select="rerun",
+                        selection_mode="single-row",
+                    )
+
+                    # Handle row selection - open Candidate Detail
+                    if event.selection.rows:
+                        selected_idx = event.selection.rows[0]
+                        selected_row = df.iloc[selected_idx]
+                        selected_id = selected_row.get("_id")
+                        if selected_id:
+                            S.selected = selected_id
+                            S["mode"] = "Candidate Detail"
+                            st.rerun()
+
+                    info = f"{len(rows)} of {len(combined['rows'])} CVs"
+                    if has_match and combined["rows"]:
+                        best = combined["rows"][0]
+                        info += f"  ·  Best: {shorten(best['label'], 18)} ({best['match_pct']:.0f}%)"
+                    st.caption(info + "  ·  Click a row to open Candidate Detail")
+                else:
+                    st.info("No candidates match the current filter.")
+ 
             # ---- matrix ----
             with t_mat:
                 skills = [s for s, _c, _h in combined["skill_freq"][:30]]
@@ -744,7 +748,7 @@ with right:
                     f'all CVs. Hover a cell for details.</div><div class="tw"><table class="m"><thead><tr><th></th>{head}'
                     f'</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
                     f'<div style="margin-top:12px">{legend}</div></div>', unsafe_allow_html=True)
-
+ 
     # ---------- DETAIL ----------
     else:
         entry = get_entry(S.selected)
@@ -763,22 +767,20 @@ with right:
                             ((len(d["all_skills"]), "skills"), (len(d["roles"]), "job roles"),
                              (len(d["career_areas"]), "career areas"), (len(d["languages"]), "languages")))
             pct = d["completeness"]
-            ats_d = ats(d)
             st.markdown(
                 f'<div class="card"><div class="dh"><div class="av" style="--c:{avatar_color(label)}">{esc(initials(label))}</div>'
                 f'<div><h2>{esc(label)}</h2><div>{pills}</div><div class="stats">{stats}</div></div>'
-                f'<div class="rings"><div class="ring" style="--p:{pct};--c:{level_color(pct)}"><span><b>{pct_text(pct)}</b><small>complete</small></span></div>'
-                f'<div class="ring" style="--p:{ats_d["score"]};--c:{level_color(ats_d["score"])}"><span><b>{ats_d["score"]:.0f}</b><small>ATS score</small></span></div></div>'
+                f'<div class="ring" style="--p:{pct};--c:{level_color(pct)}"><span><b>{pct:.0f}%</b><small>complete</small></span></div>'
                 f'</div></div>', unsafe_allow_html=True)
             st.write("")
-
+ 
             def numbered(items):
                 return "".join(f'<div class="li"><span class="num">{i}.</span> {esc(t)}</div>'
                                for i, t in enumerate(items, 1))
-
+ 
             t_ov, t_sk, t_ex, t_ed, t_ce = st.tabs(
                 ["Overview", "Skills", "Experience", "Education", "Courses & Certifications"])
-
+ 
             with t_ov:
                 h = ['<div class="dt">Resume Overview</div>'
                      '<div class="dm">A structured summary of the candidate profile and resume quality.</div>',
@@ -805,18 +807,6 @@ with right:
                 for i, (sec, ok) in enumerate(d["section_status"].items(), 1):
                     mark = '<span class="okk">✓ Present</span>' if ok else '<span class="bad">Not detected</span>'
                     h.append(f'<div class="li"><span class="num">{i}.</span> <b>{esc(sec)}</b> — {mark}</div>')
-                h.append('<div class="sec">ATS Score</div>'
-                         f'<div class="metric">ATS Score: {ats_d["score"]:.1f} / 100</div>'
-                         '<div class="dm" style="margin-bottom:4px">An estimate of how easily an Applicant Tracking System can read and rank this CV. '
-                         'It is a guide, not the result of any real ATS.</div>')
-                for i, (lab, got, top, note) in enumerate(ats_d["parts"], 1):
-                    col = level_color(got / top * 100)
-                    h.append(f'<div class="li"><span class="num">{i}.</span> <b>{esc(lab)}</b> — '
-                             f'<span style="color:{col};font-weight:700">{got:g}/{top}</span> '
-                             f'<span class="muted">· {esc(note)}</span></div>')
-                if ats_d["tips"]:
-                    h.append('<div class="sec" style="margin-top:10px">How to raise the ATS score</div>')
-                    h.extend(f'<div class="li">• {esc(t)}</div>' for t in ats_d["tips"])
                 parts = []
                 if d["name"]:
                     parts.append(f"The resume belongs to {d['name']}.")
@@ -836,7 +826,7 @@ with right:
                          + esc(" ".join(parts) or "The application was unable to identify enough structured information.")
                          + "</div>")
                 st.markdown("".join(h), unsafe_allow_html=True)
-
+ 
             with t_sk:
                 h = ['<div class="dt">Skills Identified From Resume</div>'
                      '<div class="dm">Skills are grouped by category for easier evaluation.</div>']
@@ -851,30 +841,258 @@ with right:
                     h.append(f'<div style="margin-top:20px;font-weight:700;color:{PRIMARY_DARK}">'
                              f'Total Unique Skills Detected: {len(d["all_skills"])}</div>')
                 st.markdown("".join(h), unsafe_allow_html=True)
-
+ 
             with t_ex:
-                h = ['<div class="dt">Professional Experience</div>'
-                     '<div class="dm">Relevant experience is presented in a compact, structured format.</div>']
                 if not d["experience"]:
-                    h.append('<div class="muted">No dedicated Experience section was detected.</div>')
+                    st.markdown('<div class="muted">No dedicated Experience section was detected.</div>', unsafe_allow_html=True)
                 else:
-                    formatted = core.format_experience_short(d["experience"])
+                    formatted = core.format_experience_full(d["experience"])
                     for i, blk in enumerate([b.strip() for b in formatted.split("\n\n") if b.strip()], 1):
                         lines = blk.splitlines()
-                        h.append(f'<div class="role"><span class="num">{i}.</span> {esc(lines[0])}</div>')
-                        if len(lines) > 1:
-                            h.append(f'<div class="subh">{esc(lines[1])}</div>')
-                        for j, ln in enumerate(lines[2:], 1):
-                            h.append(f'<div class="li" style="margin-left:18px"><span class="num">{j}.</span> '
-                                     f'{esc(ln.strip().lstrip("•").strip())}</div>')
-                st.markdown("".join(h), unsafe_allow_html=True)
+                        # Use a toggle for full experience to keep the UI clean
+                        with st.expander(f"{i}. {lines[0]}", expanded=True):
+                            if len(lines) > 1:
+                                st.markdown(f'<div class="subh">{esc(lines[1])}</div>', unsafe_allow_html=True)
+                            for j, ln in enumerate(lines[2:], 1):
+                                st.markdown(f'<div class="li" style="margin-left:18px"><span class="num">{j}.</span> '
+                                            f'{esc(ln.strip().lstrip("•").strip())}</div>', unsafe_allow_html=True)
+ 
+            def education_rows(lines):
+                """Turn raw Education lines into (headers, rows) so related details sit side by side."""
+                hdr_words = {"degree", "qualification", "qualifications", "course", "examination", "exam",
+                             "level", "class", "institution", "institute", "university", "college", "school",
+                             "board", "year", "years", "passing", "of", "percentage", "cgpa", "gpa", "grade",
+                             "marks", "score", "result", "specialization", "specialisation", "stream",
+                             "subject", "duration", "period", "location", "and", "name", "from", "to",
+                             "programme", "program", "%", "completed", "status"}
+                yr_re = re.compile(r"\b(?:19|20)\d{2}\b")
+                score_re = re.compile(r"(\d{1,3}(?:\.\d+)?\s*%|\b(?:cgpa|gpa|sgpa)\b\s*[:\-]?\s*\d+(?:\.\d+)?"
+                                      r"(?:\s*/\s*\d+(?:\.\d+)?)?|\b\d{1,2}(?:\.\d+)?\s*(?:cgpa|gpa|sgpa)\b|"
+                                      r"\b\d(?:\.\d+)?\s*/\s*(?:4|5|10)(?:\.0+)?\b)", re.I)
+                deg_re = re.compile(r"\b(bachelor|master|mba|bba|bca|mca|b\.?\s?com|m\.?\s?com|b\.?\s?tech|m\.?\s?tech|"
+                                    r"b\.?\s?sc|m\.?\s?sc|b\.?\s?a|m\.?\s?a|b\.?\s?e|m\.?\s?e|ph\.?\s?d|doctorate|"
+                                    r"diploma|degree|hsc|ssc|sslc|cbse|icse|higher secondary|secondary|intermediate|"
+                                    r"graduation|post[- ]?graduat\w*|under[- ]?graduat\w*|certificate|10th|12th|"
+                                    r"x|xii|class\s*(?:x|xii|10|12)|pgdm|pgdba|llb|llm|mbbs|b\.?\s?pharm|ca|cma|cs)\b", re.I)
+                inst_re = re.compile(r"\b(university|college|school|institute|institution|academy|board|vidyalaya|"
+                                     r"vidyapeeth|polytechnic|iit|nit|iim|campus)\b", re.I)
+
+                def is_hdr(s):
+                    w = re.findall(r"[a-z%]+", s.lower())
+                    return 0 < len(w) <= 4 and all(x in hdr_words for x in w) and not yr_re.search(s)
+
+                def clean(s):
+                    return re.sub(r"^[\s•●▪■◦\-–—*·]+", "", s).strip()
+
+                lines = [clean(x) for x in lines if clean(x)]
+                # drop the section title if it is repeated inside the text
+                while lines and re.fullmatch(r"(?:(?:educational|academic)\s*qualifications?|education|academics?)"
+                                             r"(?:\s*(?:details|background))?\s*:?", lines[0], re.I):
+                    lines.pop(0)
+                if not lines:
+                    return [], []
+
+                # A) lines already split into cells with | / tab / 2+ spaces
+                split = [[c.strip() for c in re.split(r"\s*\|\s*|\t+|\s{2,}", ln) if c.strip()] for ln in lines]
+                multi = [c for c in split if len(c) > 1]
+                if len(multi) >= max(2, len(lines) * 0.6):
+                    ncol = max(len(c) for c in multi)
+                    rows = [c + [""] * (ncol - len(c)) for c in split if len(c) > 1]
+                    if all(is_hdr(c) for c in rows[0] if c):
+                        heads, rows = rows[0], rows[1:]
+                    else:
+                        heads = [""] * ncol
+                    return heads, rows
+
+                # B2) wrapped headings first ("Course /", "Programme", "Board / University Name", "CGPA/", "Passing", "(%)",
+                #     "Year") followed by the cell text, where long cells wrap onto extra lines
+                def hdr_group(t):
+                    w = set(re.findall(r"[a-z%]+", t.lower()))
+                    if w & {"course", "programme", "program", "degree", "qualification", "examination", "exam", "level",
+                            "class", "stream"}:
+                        return "deg"
+                    if w & {"board", "university", "institution", "institute", "college", "school"}:
+                        return "inst"
+                    if w & {"cgpa", "gpa", "percentage", "grade", "marks", "score", "result", "%"}:
+                        return "score"
+                    if w & {"year", "period", "duration"}:
+                        return "year"
+                    return None
+
+                def is_year(t):
+                    return len(t) <= 24 and bool(yr_re.search(t)) and len(re.findall(r"[A-Za-z]{4,}", t)) == 0 \
+                        or bool(re.fullmatch(r"(?:(?:19|20)\d{2}\s*[-/ ,]\s*[A-Za-z]{3,9}|[A-Za-z]{3,9}\s*[-/ ,]\s*(?:19|20)\d{2})", t))
+
+                def is_score(t):
+                    return bool(re.fullmatch(r"\d{1,3}(?:\.\d+)?\s*%?", t)) or bool(score_re.fullmatch(t))
+
+                k0 = 0
+                while k0 < len(lines) and not is_hdr(lines[k0]):
+                    k0 += 1
+                k1 = k0
+                while k1 < len(lines) and is_hdr(lines[k1]):
+                    k1 += 1
+                if k0 == 0 and k1 >= 2:
+                    groups, pending = [], []
+                    for t in lines[:k1]:
+                        g = hdr_group(t)
+                        if g is None:
+                            pending.append(t)
+                        elif groups and groups[-1][0] == g:
+                            groups[-1][1].extend(pending + [t])
+                            pending = []
+                        else:
+                            groups.append([g, pending + [t]])
+                            pending = []
+                    keys = [g[0] for g in groups]
+                    vals = lines[k1:]
+                    typed = {"year": is_year, "score": is_score}
+                    if len(set(keys)) == len(keys) and len(keys) >= 2 and keys[-1] in typed and vals:
+                        k = len(keys)
+                        anchors = [n for n, v in enumerate(vals) if typed[keys[-1]](v)]
+                        starts = [a - (k - 1) for a in anchors]
+                        ok = bool(anchors) and starts[0] >= 0 and all(
+                            starts[n] > anchors[n - 1] for n in range(1, len(starts)))
+                        if ok:
+                            for st, a in zip(starts, anchors):
+                                core = vals[st:a + 1]
+                                for key, v in zip(keys, core):
+                                    if key in typed and not typed[key](v):
+                                        ok = False
+                        if ok:
+                            heads = []
+                            for key, ls in groups:
+                                h = re.sub(r"\s*/\s*", " / ", " ".join(ls)).strip(" /")
+                                heads.append(re.sub(r"\s+", " ", h))
+                            text_cols = [n for n, key in enumerate(keys) if key in ("deg", "inst")]
+                            rows = [vals[st:a + 1] for st, a in zip(starts, anchors)]
+                            for r in range(len(rows)):
+                                lo = anchors[r] + 1
+                                hi = starts[r + 1] if r + 1 < len(rows) else len(vals)
+                                for n, c in enumerate(vals[lo:hi]):
+                                    order = list(reversed(text_cols)) or [0]
+                                    tgt = order[min(n, len(order) - 1)]
+                                    if len(vals[lo:hi]) == 1 and "deg" in keys and deg_re.search(c) and not inst_re.search(c):
+                                        tgt = keys.index("deg")
+                                    rows[r][tgt] = (rows[r][tgt] + " " + c).strip()
+                            return heads, rows
+
+                # B) headings listed first, details listed after them
+                i = 0
+                while i < len(lines) and not is_hdr(lines[i]):
+                    i += 1
+                j = i
+                while j < len(lines) and is_hdr(lines[j]):
+                    j += 1
+                k = j - i
+                if k >= 2 and i == 0:
+                    heads, vals = lines[i:j], lines[j:]
+                    if vals:
+                        n = len(vals) // k
+                        if n and len(vals) % k == 0:
+                            by_row = [vals[r * k:(r + 1) * k] for r in range(n)]
+                            by_col = [[vals[c * n + r] for c in range(k)] for r in range(n)]
+                            def fit(rows):  # how well each column looks like its heading
+                                s = 0
+                                for r in rows:
+                                    for h, v in zip(heads, r):
+                                        hl = h.lower()
+                                        if "year" in hl or "period" in hl or "duration" in hl:
+                                            s += bool(yr_re.search(v))
+                                        elif any(x in hl for x in ("percent", "cgpa", "gpa", "grade", "marks", "score", "%")):
+                                            s += bool(score_re.search(v) or re.search(r"\d", v))
+                                        elif any(x in hl for x in ("institut", "universit", "college", "school", "board")):
+                                            s += bool(inst_re.search(v))
+                                        elif any(x in hl for x in ("degree", "qualification", "course", "exam", "level", "class")):
+                                            s += bool(deg_re.search(v))
+                                return s
+                            return heads, (by_col if fit(by_col) > fit(by_row) else by_row)
+
+                # C) no headings: group the lines belonging to each qualification
+                period_re = re.compile(r"((?:\b(?:19|20)\d{2}\b|\bpresent\b)\s*(?:-|–|—|to)\s*(?:\b(?:19|20)\d{2}\b|\bpresent\b)"
+                                       r"|\b(?:19|20)\d{2}\b)", re.I)
+                entries, cur = [], {}
+
+                def flush():
+                    nonlocal cur
+                    if cur:
+                        entries.append(cur)
+                    cur = {}
+
+                for ln in lines:
+                    m = period_re.search(ln)
+                    period = m.group(1) if m else ""
+                    sc = score_re.search(ln)
+                    score = sc.group(0).strip() if sc else ""
+                    rest = ln
+                    for part in (period, sc.group(0) if sc else ""):
+                        if part:
+                            rest = rest.replace(part, " ", 1)
+                    rest = re.sub(r"\(\s*\)|\[\s*\]", " ", rest)
+                    rest = re.sub(r"\s+", " ", rest).strip(" ,;:-–—|")
+                    rest = re.sub(r"\b(?:year|passing|passed|completed|score|percentage|marks|grade)\b\s*[:\-]?\s*$", "",
+                                  rest, flags=re.I).strip(" ,;:-–—|")
+                    parts = [p.strip(" ,;:-–—|") for p in
+                             re.split(r"\s+[-–—|]\s+|\s*\|\s*|,\s*|\s+(?:from|at)\s+", rest) if p.strip(" ,;:-–—|")]
+                    # re-join pieces that were split inside brackets, e.g. "Higher Secondary (HSC" + ")"
+                    merged = []
+                    for p in parts:
+                        if merged and merged[-1].count("(") > merged[-1].count(")"):
+                            merged[-1] += ", " + p
+                        else:
+                            merged.append(p)
+                    deg = inst = ""
+                    extra = []
+                    for p in merged:
+                        is_inst, is_deg = bool(inst_re.search(p)), bool(deg_re.search(p))
+                        if is_inst and not inst:
+                            inst = p
+                        elif is_deg and not deg:
+                            deg = p
+                        elif not deg and not is_inst:
+                            deg = p
+                        else:
+                            extra.append(p)
+                    if extra and not inst:
+                        inst = extra.pop()
+                    if extra and deg and inst:          # e.g. "MBA, Finance, Symbiosis" -> MBA (Finance)
+                        deg += " (" + ", ".join(extra) + ")"
+                        extra = []
+                    # start a new qualification when this line brings something the current one already has
+                    if (deg and cur.get("deg")) or (inst and cur.get("inst") and not deg and cur.get("deg") is not None
+                                                    and (cur.get("period") or cur.get("score"))) \
+                            or (period and cur.get("period") and not deg and not inst):
+                        flush()
+                    for key, val in (("deg", deg), ("inst", inst), ("period", period), ("score", score)):
+                        if val and key not in cur:
+                            cur[key] = val
+                    if extra:
+                        cur["more"] = "; ".join(filter(None, [cur.get("more", "")] + extra))
+                flush()
+                cols = [("deg", "Qualification"), ("inst", "Institution / Board"), ("period", "Year"),
+                        ("score", "Score"), ("more", "Details")]
+                cols = [(k, h) for k, h in cols if any(e.get(k) for e in entries)]
+                if not entries or not cols:
+                    return [], []
+                return [h for _, h in cols], [[e.get(k, "") for k, _ in cols] for e in entries]
+
+            def education_table(lines):
+                try:
+                    heads, rows = education_rows(lines)
+                except Exception:
+                    heads, rows = [], []
+                if not rows:  # could not work out the columns: still show every line, in resume order, inside a table
+                    heads, rows = ["Education details"], [[x] for x in lines]
+                th = "".join(f"<th>{esc(h)}</th>" for h in heads) if any(heads) else ""
+                body = "".join("<tr>" + "".join(f"<td>{esc(c) if c else '—'}</td>" for c in r) + "</tr>" for r in rows)
+                return '<div class="tw"><table class="t">' + (f"<thead><tr>{th}</tr></thead>" if th else "") + f"<tbody>{body}</tbody></table></div>"
 
             with t_ed:
                 h = ['<div class="dt">Education</div><div class="dm">Educational qualifications identified from the resume.</div>']
                 lines = [x.strip() for x in (d["education"] or "").splitlines() if x.strip()]
-                h.append(numbered(lines) if lines else '<div class="muted">No dedicated Education information was detected.</div>')
+                h.append(education_table(lines) if lines else '<div class="muted">No dedicated Education information was detected.</div>')
                 st.markdown("".join(h), unsafe_allow_html=True)
-
+ 
             with t_ce:
                 h = ['<div class="dt">Courses &amp; Certifications</div>'
                      '<div class="dm">Courses and certification information identified from the resume.</div>'
@@ -886,7 +1104,6 @@ with right:
                 h.append(numbered(d["languages"]) if d["languages"] else
                          '<div class="muted">No languages were confidently detected.</div>')
                 st.markdown("".join(h), unsafe_allow_html=True)
-
-status_text = "Ready — add CVs to begin." if not S.entries else f"{len(done)} of {len(S.entries)} CVs analyzed."
-st.markdown(f'<div class="foot2"><span>{status_text}</span><span class="r">Drag &amp; drop files on the box  ·  '
-            f'Download report any time  ·  Remove a CV with its Remove button</span></div>', unsafe_allow_html=True)
+ 
+st.markdown('<div class="foot"><span></span><span>Upload CVs on the left · pick a view above · '
+            'download your report any time</span></div>', unsafe_allow_html=True)
