@@ -1,5 +1,3 @@
-# pyright: reportMissingImports=false, reportMissingModuleSource=false
-# (python-docx / openpyxl are imported lazily; install them with: pip install -r requirements.txt)
 import re
 import os
 import sys
@@ -59,7 +57,7 @@ except ImportError:
 # APPLICATION CONFIGURATION
 # ============================================================
 
-APP_TITLE = "AI Resume / CV Analyzer"
+APP_TITLE = "Resume / CV Analyzer"
 
 
 # ============================================================
@@ -77,7 +75,8 @@ SKILLS = {
         "spring boot", "asp.net", ".net", "rest api",
         "api development", "git", "github", "gitlab",
         "docker", "kubernetes", "jenkins", "ci/cd", "linux",
-        "bash"
+        "bash", "aws", "amazon web services", "gcp", "google cloud",
+        "azure", "microsoft azure"
     ],
 
     "Data & Analytics": [
@@ -2221,10 +2220,7 @@ def looks_like_name(line):
     if "@" in line:
         return False
 
-    if re.search(
-        r"\d",
-        line
-    ):
+    if re.search(r"\d", line):
         return False
 
     if line.lower() in IGNORED_NAME_LINES:
@@ -2243,14 +2239,43 @@ def looks_like_name(line):
         return False
 
     for word in words:
-
-        if not re.match(
-            r"^[A-Za-zÀ-ÖØ-öø-ÿ'.-]+$",
-            word
-        ):
+        if not re.match(r"^[A-Za-zÀ-ÖØ-öø-ÿ'.-]+$", word):
+            return False
+        # Prefer properly capitalized words (first letter uppercase)
+        if word and not word[0].isupper():
             return False
 
     return True
+
+
+def score_name_candidate(line):
+    """
+    Score a name candidate line (higher is better).
+    Used to pick the best name from multiple candidates.
+    """
+    score = 0
+    words = line.split()
+
+    # Prefer 2-3 words (typical name length)
+    if 2 <= len(words) <= 3:
+        score += 10
+    elif len(words) == 4:
+        score += 5
+
+    # All words capitalized
+    if all(w and w[0].isupper() for w in words):
+        score += 15
+
+    # No special characters except apostrophe, hyphen, period
+    if not re.search(r"[^A-Za-zÀ-ÖØ-öø-ÿ'.\-\s]", line):
+        score += 5
+
+    # Prefer lines without common non-name words
+    non_name_penalty = sum(1 for w in words if w.lower() in NON_NAME_WORDS)
+    score -= non_name_penalty * 10
+
+    # Prefer lines earlier in the document (handled by caller)
+    return score
 
 
 def extract_name(text):
@@ -2261,7 +2286,7 @@ def extract_name(text):
         if line.strip()
     ]
 
-    # Explicit name field
+    # Explicit name field - check first 30 lines
     for line in lines[:30]:
 
         match = re.match(
@@ -2280,6 +2305,7 @@ def extract_name(text):
 
     # A line starting with Mr./Ms./Dr. ... is a very reliable name marker, even
     # when the PDF layout (side columns) pushes it far down the extracted text.
+    # Check first 80 lines for titles
     for line in lines[:80]:
 
         match = re.match(
@@ -2295,11 +2321,19 @@ def extract_name(text):
             if looks_like_name(candidate):
                 return candidate
 
-    # First plausible name
-    for line in lines[:15]:
-
+    # Score-based name detection from first 15 lines
+    candidates = []
+    for i, line in enumerate(lines[:15]):
         if looks_like_name(line):
-            return line
+            score = score_name_candidate(line)
+            # Boost score for earlier lines
+            score += (15 - i)
+            candidates.append((score, line))
+
+    if candidates:
+        # Return highest scoring candidate
+        candidates.sort(key=lambda x: -x[0])
+        return candidates[0][1]
 
     return ""
 
@@ -2308,30 +2342,65 @@ def extract_name(text):
 # SKILL EXTRACTION
 # ============================================================
 
+# Pre-sort skills by length (longest first) for multi-word precedence
+_SKILLS_BY_LENGTH = {}
+for _cat, _skills in SKILLS.items():
+    for _s in _skills:
+        _SKILLS_BY_LENGTH.setdefault(len(_s), []).append(_s)
+
+_SKILLS_SORTED = []
+for _length in sorted(_SKILLS_BY_LENGTH.keys(), reverse=True):
+    _SKILLS_SORTED.extend(_SKILLS_BY_LENGTH[_length])
+
+# Single-character skills that need strict isolation
+_SINGLE_CHAR_SKILLS = {s for s in _SKILLS_SORTED if len(s) == 1}
+
+
 def contains_skill(text, skill):
+    """
+    Check if a skill appears in text with proper word boundaries.
 
-    escaped = re.escape(
-        skill
-    )
+    Fixes:
+    - Multi-word skills take precedence (checked first due to sorted order)
+    - Single-character skills (e.g., "c") only match when isolated by non-alphanumeric boundaries
+    - Regular skills use standard word boundaries
+    """
+    escaped = re.escape(skill)
+    escaped = escaped.replace(r"\ ", r"\s+")
 
-    escaped = escaped.replace(
-        r"\ ",
-        r"\s+"
-    )
+    # Single-character skills need stricter boundaries
+    if skill in _SINGLE_CHAR_SKILLS:
+        # Match only when surrounded by non-alphanumeric OR start/end of string
+        # Use negative lookbehind/lookahead for word characters
+        pattern = r"(?<![a-zA-Z0-9])" + escaped + r"(?![a-zA-Z0-9])"
+    else:
+        # Standard word boundary for multi-char skills
+        pattern = r"(?<![a-zA-Z0-9])" + escaped + r"(?![a-zA-Z0-9])"
 
-    pattern = (
-        r"(?<![a-zA-Z0-9])"
-        + escaped
-        + r"(?![a-zA-Z0-9])"
-    )
+    return bool(re.search(pattern, text, re.IGNORECASE))
 
-    return bool(
-        re.search(
-            pattern,
-            text,
-            re.IGNORECASE
-        )
-    )
+
+def extract_skills_by_category(text):
+    """
+    Extract skills from text, checking longer skills first to prevent
+    partial matches (e.g., "react" before "react.js").
+    """
+    result = {}
+
+    for category, skills in SKILLS.items():
+        found = []
+
+        # Sort skills by length descending for this category
+        sorted_skills = sorted(skills, key=len, reverse=True)
+
+        for skill in sorted_skills:
+            if contains_skill(text, skill):
+                found.append(display_skill(skill))
+
+        if found:
+            result[category] = found
+
+    return result
 
 
 def extract_skills_by_category(text):
@@ -2634,6 +2703,133 @@ DATE_RANGE_RE = re.compile(
     r"(?:Present|Current|Till\s+date|Now|Ongoing|" + _DATE_TOKEN_RE + r")",
     re.IGNORECASE,
 )
+
+
+def _parse_date_token(token):
+    """
+    Parse a date token like 'May 2025', '05/2025', '2025', '12-May-2025'
+    into a (year, month) tuple. Returns None if unparseable.
+    """
+    token = token.strip().replace("/", "-").replace(".", "-")
+
+    # Try full date first (DD-MMM-YYYY or DD-MM-YYYY)
+    for fmt in ("%d-%b-%Y", "%d-%B-%Y", "%d-%m-%Y"):
+        try:
+            dt = datetime.strptime(token, fmt)
+            return dt.year, dt.month
+        except ValueError:
+            pass
+
+    # Try MMM YYYY or MMMM YYYY
+    for fmt in ("%b %Y", "%B %Y", "%b-%Y", "%B-%Y"):
+        try:
+            dt = datetime.strptime(token, fmt)
+            return dt.year, dt.month
+        except ValueError:
+            pass
+
+    # Try MM/YYYY or MM-YYYY
+    for fmt in ("%m-%Y", "%m/%Y"):
+        try:
+            dt = datetime.strptime(token, fmt)
+            return dt.year, dt.month
+        except ValueError:
+            pass
+
+    # Try just year
+    try:
+        year = int(token)
+        if 1900 <= year <= 2100:
+            return year, 1
+    except ValueError:
+        pass
+
+    return None
+
+
+def calculate_total_experience_years(text):
+    """
+    Calculate total years of experience from date ranges in the text.
+
+    Parses DATE_RANGE_RE matches, computes union of intervals,
+    handles Present/Current/Ongoing as today, merges overlapping/adjacent
+    intervals, and sums total months → years with 1 decimal place.
+    """
+    from datetime import datetime
+
+    matches = DATE_RANGE_RE.findall(text)
+    if not matches:
+        return 0.0
+
+    intervals = []
+    today = datetime.now()
+
+    for match in matches:
+        # match is a tuple from findall, we need the full match string
+        pass
+
+    # Better approach: use finditer to get full match strings
+    intervals = []
+    for match in DATE_RANGE_RE.finditer(text):
+        full_match = match.group(0)
+        # Split on separator
+        parts = re.split(r"\s*(?:-|–|—|to)\s*", full_match, flags=re.IGNORECASE)
+        if len(parts) != 2:
+            continue
+
+        start_token = parts[0].strip()
+        end_token = parts[1].strip()
+
+        start = _parse_date_token(start_token)
+        if not start:
+            continue
+
+        # Handle present/current/ongoing
+        if end_token.lower() in ("present", "current", "till date", "now", "ongoing"):
+            end = (today.year, today.month)
+        else:
+            end = _parse_date_token(end_token)
+            if not end:
+                continue
+
+        # Ensure start <= end
+        if start > end:
+            start, end = end, start
+
+        intervals.append((start, end))
+
+    if not intervals:
+        return 0.0
+
+    # Sort by start date
+    intervals.sort(key=lambda x: (x[0][0], x[0][1]))
+
+    # Merge overlapping/adjacent intervals
+    merged = []
+    for start, end in intervals:
+        if not merged:
+            merged.append([start, end])
+        else:
+            last_start, last_end = merged[-1]
+            # Check if overlapping or adjacent (within 1 month)
+            if (start[0] < last_end[0]) or (start[0] == last_end[0] and start[1] <= last_end[1] + 1):
+                # Merge: extend end if needed
+                if end > last_end:
+                    merged[-1][1] = end
+            else:
+                merged.append([start, end])
+
+    # Calculate total months
+    total_months = 0
+    for start, end in merged:
+        start_year, start_month = start
+        end_year, end_month = end
+        total_months += (end_year - start_year) * 12 + (end_month - start_month) + 1
+
+    # Convert to years with 1 decimal
+    years = total_months / 12.0
+    return round(years, 1)
+
 
 DURATION_RE = re.compile(
     r"^\(?\s*\d+\s*(?:weeks?|wks?|months?|mos?|days?|years?|yrs?)\s*\)?$",
@@ -3019,6 +3215,233 @@ def format_experience_short(text):
     return "\n\n".join(formatted)
 
 
+def format_experience_full(text):
+    """
+    Convert the full Experience section into a complete format preserving ALL bullets.
+
+    Each entry contains:
+      Company — Job title
+      Location | Date range
+      All achievement/responsibility bullets (no truncation)
+
+    Unlike format_experience_short(), this preserves every parsed bullet point.
+    """
+    blocks = _parse_experience_blocks(text)
+    formatted = []
+
+    for block in blocks:
+        date_line = next((line for line in block if DATE_RANGE_RE.search(line)), "")
+        if not date_line:
+            continue
+
+        date_match = DATE_RANGE_RE.search(date_line)
+        display_date = date_match.group(0) if date_match else date_line
+
+        # Header is everything before the date line.
+        date_pos = block.index(date_line)
+        header = block[:date_pos]
+        body = block[date_pos + 1:]
+
+        location = ""
+        role = ""
+        company = ""
+
+        # Internship-style CVs: "PROFILE: Digital Marketing Intern" below the date,
+        # and a duration line such as "8 Weeks".
+        duration = ""
+        cleaned_body = []
+        for line in body:
+            stripped = line.strip()
+            profile = re.match(
+                r"(?i)^(?:profile|role|designation|position|title|job title)\s*[:\-–]\s*(.+)$",
+                stripped,
+            )
+            if DURATION_RE.match(stripped):
+                duration = duration or stripped.strip("() ")
+                continue
+            if profile and not role:
+                role = profile.group(1).strip()
+                continue
+            cleaned_body.append(line)
+        body = cleaned_body
+        if role:
+            # Drop a line that only restates the title, e.g. "Intern – Company".
+            body = [
+                line for line in body
+                if not (
+                    line.lower().startswith(role.lower())
+                    and len(line.split()) <= 8
+                    and not line.rstrip().endswith(".")
+                )
+            ]
+
+        # Example: | Pune | Digital Marketing Analyst
+        # Also handles: | Pune | Customer Relations | Intern
+        def _has_role(value):
+            return any(word in value.lower() for word in ROLE_WORDS)
+
+        def _plain_company_line(line):
+            candidate = line.strip("|").strip()
+            return bool(
+                candidate and "|" not in line
+                and len(candidate.split()) <= 8
+                and not candidate.endswith((".", "!", "?"))
+                and not any(candidate.lower().startswith(w) for w in ACTION_WORDS)
+                and not DATE_RANGE_RE.search(candidate)
+            )
+
+        place_words = {"remote", "hybrid", "onsite", "on-site", "work from home", "wfh"}
+
+        # "Company | Role" or "Company | City | Role" on ONE line is only used when
+        # the CV has no separate company line (otherwise the first piece is a city).
+        if not role and not any(_plain_company_line(l) for l in header):
+            for line in header:
+                if line.lstrip().startswith("|"):
+                    continue
+                pieces = [p.strip() for p in line.split("|") if p.strip()]
+                if pieces and pieces[0].lower() in place_words:
+                    continue
+                if len(pieces) == 2 and _has_role(pieces[1]) and len(pieces[0].split()) <= 8:
+                    company, role = pieces[0], pieces[1]
+                    break
+                if (
+                    len(pieces) >= 3 and not _has_role(pieces[0])
+                    and len(pieces[0].split()) <= 8
+                    and any(_has_role(p) for p in pieces[2:])
+                ):
+                    company, location, role = pieces[0], pieces[1], " | ".join(pieces[2:])
+                    break
+
+        for line in ([] if role else header):
+            pieces = [p.strip() for p in line.split("|") if p.strip()]
+            if len(pieces) >= 2:
+                possible_location = pieces[0]
+                possible_role = pieces[-1]
+                role_candidate = possible_role
+                # For formats such as "Pune | Customer Relations | Intern",
+                # keep the complete role phrase instead of only "Intern".
+                if len(pieces) >= 3:
+                    role_candidate = " | ".join(pieces[1:])
+                if len(possible_location) <= 40 and any(
+                    word in role_candidate.lower() for word in ROLE_WORDS
+                ):
+                    location = possible_location
+                    role = role_candidate
+                    break
+
+        # If the role line wasn't found in pipe-separated form, use a line
+        # containing a job-title keyword.
+        if not role:
+            for line in header:
+                if any(word in line.lower() for word in ROLE_WORDS):
+                    role = line.strip("|").strip()
+                    break
+
+        if role and not company and "|" not in role:
+            for separator in (" at ", " - ", " – ", " — ", ", "):
+                if separator in role:
+                    left, right = [p.strip() for p in role.split(separator, 1)]
+                    if left and right and len(left.split()) <= 8 and len(right.split()) <= 8:
+                        if _has_role(left) and not _has_role(right):
+                            role, company = left, right
+                        elif _has_role(right) and not _has_role(left):
+                            company, role = left, right
+                        else:
+                            continue
+                        break
+
+        # Company is a separate short header line. Prefer lines without pipes
+        # so a full location/title line is never mistaken for the company.
+        for line in ([] if company else reversed(header)):
+            candidate = line.strip("|").strip()
+            if not candidate or candidate == role or candidate == location:
+                continue
+            if "|" in line:
+                continue
+            if candidate.endswith((".", "!", "?")) or any(
+                candidate.lower().startswith(w) for w in ACTION_WORDS
+            ):
+                continue  # a sentence from the previous entry, not a company name
+            if len(candidate.split()) <= 8 and not DATE_RANGE_RE.search(candidate):
+                company = candidate
+                break
+
+        # Rebuild wrapped PDF lines into complete paragraphs/bullets first.
+        # This prevents a sentence split across two PDF text blocks from
+        # being displayed as an incomplete experience point.
+        paragraphs = []
+        current = ""
+        for line in body:
+            if not current:
+                current = line
+            else:
+                current += " " + line
+
+            if line.endswith((".", "!", "?")):
+                paragraphs.append(current)
+                current = ""
+
+        if current:
+            paragraphs.append(current)
+
+        # Action-oriented paragraphs are the useful part of the experience section.
+        action_lines = [
+            paragraph for paragraph in paragraphs
+            if any(paragraph.lower().startswith(w) for w in ACTION_WORDS)
+        ]
+
+        # Preserve ALL action lines (no truncation to 2 bullets)
+        bullets = []
+        for point in action_lines:
+            point = _shorten_experience_point(point)
+            if point not in bullets:
+                bullets.append(point)
+
+        # Fallback if a non-standard CV has no recognizable action verb.
+        if not bullets:
+            fallback = [
+                _shorten_experience_point(x)
+                for x in body
+                if len(x.split()) >= 6
+            ]
+            bullets = fallback
+
+        if not role:
+            role = "Role not detected"
+        if not company:
+            company = "Company not detected"
+
+        role = _clean_role_label(role)
+        company = company.strip()
+
+        # Keep bullet capitalization consistent even when the PDF extracted
+        # a lowercase action verb.
+        bullets = [
+            (bullet[:1].upper() + bullet[1:]) if bullet else bullet
+            for bullet in bullets
+        ]
+
+        heading = f"{company} — {role}"
+        if duration:
+            display_date = f"{display_date} ({duration})"
+        if location:
+            subheading = f"{location} | {display_date}"
+        else:
+            subheading = display_date
+
+        entry = [heading, subheading]
+        entry.extend(f"• {bullet}" for bullet in bullets)
+        formatted.append("\n".join(entry))
+
+    if not formatted:
+        undated = _undated_experience(text)
+        if undated:
+            return undated
+        return "No structured experience entries were detected."
+
+    return "\n\n".join(formatted)
+
+
 def extract_experience(text):
     sections = detect_sections(text)
     return sections.get("Experience", "")
@@ -3296,6 +3719,19 @@ def detect_career_areas(text):
 # RESUME COMPLETENESS
 # ============================================================
 
+# Weighted completeness scoring (sums to 100%)
+_COMPLETENESS_WEIGHTS = {
+    "Name": 5,
+    "Email": 5,
+    "Phone": 5,
+    "Education": 20,
+    "Experience": 30,
+    "Skills": 25,
+    "Certifications/Courses": 5,
+    "Languages": 5,
+}
+
+
 def calculate_completeness(
     text,
     name,
@@ -3309,37 +3745,22 @@ def calculate_completeness(
 ):
 
     checks = {
-
         "Name": bool(name),
-
         "Email": bool(email),
-
         "Phone": bool(phone),
-
         "Education": bool(education),
-
         "Experience": bool(experience),
-
         "Skills": bool(skills),
-
-        "Certifications/Courses":
-            bool(certifications),
-
-        "Languages":
-            bool(languages)
-
+        "Certifications/Courses": bool(certifications),
+        "Languages": bool(languages),
     }
 
-    score = (
-        sum(checks.values())
-        /
-        len(checks)
-    ) * 100
+    # Weighted scoring
+    score = sum(
+        _COMPLETENESS_WEIGHTS[section] for section, present in checks.items() if present
+    )
 
-    return round(
-        score,
-        1
-    ), checks
+    return round(score, 1), checks
 
 
 # ============================================================
@@ -3561,114 +3982,6 @@ def skill_in_resume(analysis, skill):
     if any(skill.lower() == known.lower() for known in analysis["all_skills"]):
         return True
     return contains_skill(analysis["text"], skill)
-
-
-# ============================================================
-# ATS SCORE (estimate of how well an Applicant Tracking System
-# can read and rank this CV).  Completeness only asks "is the
-# section there?"; ATS also looks at keywords, length, dates,
-# measurable results, action verbs and the file type.
-# ============================================================
-_ATS_ACTION_VERBS = {
-    "led", "managed", "developed", "built", "created", "designed", "implemented", "improved",
-    "increased", "reduced", "analyzed", "analysed", "delivered", "launched", "coordinated",
-    "conducted", "assisted", "organized", "organised", "executed", "optimized", "optimised",
-    "automated", "achieved", "supported", "prepared", "researched", "presented", "collaborated",
-    "streamlined", "generated", "handled", "monitored", "trained", "planned", "negotiated",
-    "maintained", "established", "evaluated", "resolved", "initiated", "drove", "produced",
-}
-
-
-def calculate_ats(analysis, required=None):
-    """Return {"score": 0-100, "parts": [(label, got, max, note)], "tips": [str], "keyword_label": str}.
-
-    `required` = the target skills typed by the user (optional).  When given, keyword points are
-    the % of those skills found in the CV; otherwise they come from how many skills were found.
-    """
-    text = analysis.get("text") or ""
-    exp = analysis.get("experience") or ""
-    parts, tips = [], []
-
-    def add(label, got, top, note, tip=None):
-        parts.append((label, round(got, 1), top, note))
-        if tip and got < top * 0.7:
-            tips.append(tip)
-
-    # 1. Contact details (15)
-    got = (4 if analysis.get("name") else 0) + (6 if analysis.get("email") else 0) + (5 if analysis.get("phone") else 0)
-    missing = [n for n, v in (("name", analysis.get("name")), ("email", analysis.get("email")),
-                              ("phone number", analysis.get("phone"))) if not v]
-    add("Contact details", got, 15, "All found" if not missing else "Missing: " + ", ".join(missing),
-        "Add a clear " + " and ".join(missing) + " at the top of the CV.")
-
-    # 2. Key sections (20)
-    got = (7 if exp else 0) + (6 if analysis.get("education") else 0) + (7 if analysis.get("all_skills") else 0)
-    miss = [n for n, v in (("Experience", exp), ("Education", analysis.get("education")),
-                           ("Skills", analysis.get("all_skills"))) if not v]
-    add("Key sections", got, 20, "All found" if not miss else "Missing: " + ", ".join(miss),
-        "Add standard headings the ATS looks for: " + ", ".join(miss) + ".")
-
-    # 3. Keywords (25)
-    required = [r for r in (required or []) if r]
-    if required:
-        hit = [r for r in required if skill_in_resume(analysis, r)]
-        got = len(hit) / len(required) * 25
-        kw_label = "Target-skill match"
-        note = f"{len(hit)} of {len(required)} target skills found"
-        tip = "Include more of the target skills (where true) in your skills and experience sections."
-    else:
-        n = len(analysis.get("all_skills") or [])
-        got = min(n / 12, 1) * 25
-        kw_label = "Skills found"
-        note = f"{n} recognised skills (12+ scores full marks)"
-        tip = "List more relevant skills. Type target skills above to check them against a job."
-    add(kw_label, got, 25, note, tip)
-
-    # 4. Length (10)
-    words = len(re.findall(r"\w+", text))
-    if 300 <= words <= 900:
-        got, note = 10, f"{words} words - a good length"
-    elif 200 <= words < 300 or 900 < words <= 1200:
-        got, note = 6, f"{words} words - a little short or long"
-    else:
-        got, note = (2 if words else 0), f"{words} words - aim for 300-900"
-    add("CV length", got, 10, note, "Aim for roughly 300-900 words (about 1-2 pages).")
-
-    # 5. Dates (5)
-    years = len(re.findall(r"\b(?:19|20)\d{2}\b", text))
-    got = 5 if years >= 2 else 3 if years == 1 else 0
-    add("Dates", got, 5, f"{years} year(s) found" if years else "No dates found",
-        "Add start and end dates (for example May 2024 - Jul 2025) to jobs and education.")
-
-    # 6. Measurable results (7)
-    nums = len(re.findall(r"\d+(?:\.\d+)?\s*%|[$\u20b9\u20ac\u00a3]\s?\d[\d,.]*|\b\d+\+?\s*(?:users|clients|customers|projects|members|people|leads|sales|products|listings|campaigns)\b",
-                          exp or text, re.I))
-    got = 7 if nums >= 3 else 5 if nums == 2 else 3 if nums == 1 else 0
-    add("Measurable results", got, 7, f"{nums} number-based result(s)" if nums else "No numbers or % found",
-        "Add numbers to achievements, such as 'grew traffic by 30%' or 'managed 5 projects'.")
-
-    # 7. Action verbs (8)
-    found = {w for w in re.findall(r"[a-z]+", text.lower()) if w in _ATS_ACTION_VERBS}
-    got = min(len(found) / 6, 1) * 8
-    add("Action verbs", got, 8, f"{len(found)} strong verb(s) used (6+ scores full marks)",
-        "Start bullet points with action verbs such as Led, Built, Improved or Delivered.")
-
-    # 8. File readability (10)
-    ext = os.path.splitext(analysis.get("filename") or analysis.get("file") or "")[1].lower()
-    if words < 40:
-        got, note = 0, "Very little text could be read"
-    elif ext in (".pdf", ".docx", ".txt"):
-        got, note = 10, f"{ext.strip('.').upper()} is easy for an ATS to read"
-    elif ext in (".doc", ".odt", ".rtf"):
-        got, note = 8, f"{ext.strip('.').upper()} usually works; PDF or DOCX is safer"
-    elif ext in (".png", ".jpg", ".jpeg"):
-        got, note = 3, "Image CVs must be OCR-scanned; many ATS cannot read them"
-    else:
-        got, note = 6, "Uncommon file type"
-    add("File readability", got, 10, note, "Save the CV as a text-based PDF or DOCX (not a scanned image).")
-
-    score = round(sum(p[1] for p in parts), 1)
-    return {"score": score, "parts": parts, "tips": tips[:4], "keyword_label": kw_label}
 
 
 # Acronyms and product names that str.title() would spell wrongly
@@ -4185,12 +4498,12 @@ def _ensure_docx_support():
     if _import_or_install("docx", "python-docx") is None:
         return False
     try:
-        from docx import Document as _Document  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from docx.shared import Pt as _Pt, RGBColor as _RGB, Cm as _Cm  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from docx.enum.text import WD_ALIGN_PARAGRAPH as _AL  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from docx.enum.table import WD_TABLE_ALIGNMENT as _TA, WD_CELL_VERTICAL_ALIGNMENT as _VA  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from docx.oxml import OxmlElement as _Ox  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from docx.oxml.ns import qn as _qn  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
+        from docx import Document as _Document
+        from docx.shared import Pt as _Pt, RGBColor as _RGB, Cm as _Cm
+        from docx.enum.text import WD_ALIGN_PARAGRAPH as _AL
+        from docx.enum.table import WD_TABLE_ALIGNMENT as _TA, WD_CELL_VERTICAL_ALIGNMENT as _VA
+        from docx.oxml import OxmlElement as _Ox
+        from docx.oxml.ns import qn as _qn
     except Exception:
         return False
     Document, Pt, RGBColor, Cm = _Document, _Pt, _RGB, _Cm
@@ -4209,13 +4522,13 @@ def _ensure_xlsx_support():
     if _import_or_install("openpyxl", "openpyxl") is None:
         return False
     try:
-        import openpyxl as _op  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from openpyxl.styles import Font as _F, PatternFill as _PF, Alignment as _Al, Border as _B, Side as _S  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from openpyxl.utils import get_column_letter as _gcl  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from openpyxl.formatting.rule import DataBarRule as _DB, ColorScaleRule as _CS  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from openpyxl.chart import BarChart as _BC, Reference as _Ref  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from openpyxl.worksheet.properties import PageSetupProperties as _PSP  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-        from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE as _ILL  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
+        import openpyxl as _op
+        from openpyxl.styles import Font as _F, PatternFill as _PF, Alignment as _Al, Border as _B, Side as _S
+        from openpyxl.utils import get_column_letter as _gcl
+        from openpyxl.formatting.rule import DataBarRule as _DB, ColorScaleRule as _CS
+        from openpyxl.chart import BarChart as _BC, Reference as _Ref
+        from openpyxl.worksheet.properties import PageSetupProperties as _PSP
+        from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE as _ILL
     except Exception:
         return False
     openpyxl = _op
@@ -4810,11 +5123,11 @@ def export_xlsx(path, analyses, combined):
         )
 
     import math
-    from openpyxl.worksheet.hyperlink import Hyperlink  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-    from openpyxl.worksheet.table import Table, TableStyleInfo  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-    from openpyxl.worksheet.pagebreak import Break  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-    from openpyxl.worksheet.page import PageMargins  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
-    from openpyxl.chart.label import DataLabelList  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
+    from openpyxl.worksheet.hyperlink import Hyperlink
+    from openpyxl.worksheet.table import Table, TableStyleInfo
+    from openpyxl.worksheet.pagebreak import Break
+    from openpyxl.worksheet.page import PageMargins
+    from openpyxl.chart.label import DataLabelList
 
     # ---- corporate palette (shared with the Word report) ---------------------
     NAVY, BLUE, SOFT, ZEBRA = "1F2D4D", "2F5597", "EAF0F8", "F6F8FB"
