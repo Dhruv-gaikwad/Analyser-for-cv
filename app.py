@@ -1006,8 +1006,8 @@ with right:
                         g = hdr_group(t)
                         if g is None:
                             pending.append(t)
-                        elif groups and groups[-1][0] == g:
-                            groups[-1][1].extend(pending + [t])
+                        elif any(x[0] == g for x in groups):
+                            next(x for x in groups if x[0] == g)[1].extend(pending + [t])
                             pending = []
                         else:
                             groups.append([g, pending + [t]])
@@ -1037,10 +1037,16 @@ with right:
                             for r in range(len(rows)):
                                 lo = anchors[r] + 1
                                 hi = starts[r + 1] if r + 1 < len(rows) else len(vals)
+                                def style(t):
+                                    return "U" if t.upper() == t and re.search(r"[A-Z]", t) else "M"
+                                base = list(rows[r])
                                 for n, c in enumerate(vals[lo:hi]):
                                     order = list(reversed(text_cols)) or [0]
                                     tgt = order[min(n, len(order) - 1)]
-                                    if len(vals[lo:hi]) == 1 and "deg" in keys and deg_re.search(c) and not inst_re.search(c):
+                                    same = [t for t in text_cols if style(base[t]) == style(c)]
+                                    if len(same) == 1:
+                                        tgt = same[0]
+                                    elif len(vals[lo:hi]) == 1 and "deg" in keys and deg_re.search(c) and not inst_re.search(c):
                                         tgt = keys.index("deg")
                                     rows[r][tgt] = (rows[r][tgt] + " " + c).strip()
                             return heads, rows
