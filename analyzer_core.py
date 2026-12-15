@@ -57,7 +57,7 @@ except ImportError:
 # APPLICATION CONFIGURATION
 # ============================================================
 
-APP_TITLE = "Resume / CV Analyzer"
+APP_TITLE = "ROLE MATCH"
 
 
 # ============================================================
