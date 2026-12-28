@@ -152,19 +152,19 @@ summary:focus,
 summary:active,
 summary:focus-visible,
 summary:focus-within,
-details[open] > summary {
+details[open] > summary {{
   background-color: #FFFFFF !important;
   color: var(--app-text) !important;
-}
+}}
 
-button[data-baseweb="tab"][aria-selected="true"] {
+button[data-baseweb="tab"][aria-selected="true"] {{
   color: var(--app-primary) !important;
-}
+}}
 
 .stExpander details summary:hover,
-summary:hover {
+summary:hover {{
   background-color: #F8F9FA !important;
-}
+}}
 
 /* ---------- table ---------- */
 .tw {{ overflow-x:auto; }}
