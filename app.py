@@ -107,12 +107,14 @@ header[data-testid="stHeader"], #MainMenu, footer, [data-testid="stToolbar"],
 .dot {{ display:inline-block; width:12px; height:12px; border-radius:50%; background:var(--c); margin-right:7px; vertical-align:-1px; }}
 
 /* ---------- cv list ---------- */
-.cvc {{ display:flex; align-items:center; gap:12px; }}
+.cvc {{ display:grid; grid-template-columns:42px minmax(0,1fr); column-gap:12px; align-items:center; padding-bottom:16px; }}
+.cvc > .av {{ grid-column:1; grid-row:1 / span 2; }}
+.cvc > div:not(.av) {{ display:contents; }}
 .av {{ width:42px; height:42px; border-radius:50%; flex:0 0 42px; color:#fff; font-weight:700; font-size:14px;
   display:flex; align-items:center; justify-content:center; background:var(--c); }}
-.cvc .t {{ font-size:14px; font-weight:700; color:var(--app-text); line-height:1.2; }}
-.cvc .s {{ font-size:12px; color:var(--app-muted); }}
-.pbar {{ height:5px; background:var(--app-track); border-radius:3px; margin-top:12px; margin-bottom:12px; overflow:hidden; }}
+.cvc .t {{ font-size:14px; font-weight:700; color:var(--app-text); line-height:1.2; grid-column:2; grid-row:1; align-self:end; }}
+.cvc .s {{ font-size:12px; color:var(--app-muted); grid-column:2; grid-row:2; align-self:start; }}
+.pbar {{ height:5px; background:var(--app-track); border-radius:3px; margin-top:14px; margin-bottom:0; overflow:hidden; grid-column:1 / -1; grid-row:3; }}
 .pbar i {{ display:block; height:100%; background:var(--c); }}
 .badge {{ background:var(--app-primary-soft); color:var(--app-primary-dark); font-size:12px; font-weight:700; border-radius:10px; padding:1px 9px; margin-left:8px; }}
 div[class*="st-key-cv_"], div[class*="st-key-cvsel_"] {{ background:var(--app-card); border:1px solid var(--app-border); border-radius:12px; padding:16px 18px; margin-bottom:12px; }}
@@ -164,6 +166,65 @@ button[data-baseweb="tab"][aria-selected="true"] {{
 .stExpander details summary:hover,
 summary:hover {{
   background-color: #F8F9FA !important;
+}}
+
+/* ---------- tabs / expanders / accordions: stay light in every state (new + old Streamlit markup) ---------- */
+[data-testid="stTab"],
+[data-testid="stTab"]:hover,
+[data-testid="stTab"]:focus,
+[data-testid="stTab"]:active,
+[data-testid="stTab"]:focus-visible,
+[data-testid="stTab"]:focus-within,
+[data-testid="stTab"][aria-selected="true"],
+[data-testid="stTab"][data-pressed],
+[data-testid="stTab"][data-focus-visible],
+[role="tab"],
+[role="tab"]:focus,
+[role="tab"]:active,
+[role="tab"]:focus-visible,
+[role="tab"][aria-selected="true"],
+[data-testid="stExpander"] summary[aria-expanded="true"],
+[data-testid="stExpander"] [aria-expanded="true"],
+[data-testid="stExpander"] summary:focus,
+[data-testid="stExpander"] summary:active,
+[data-testid="stExpander"] summary:focus-visible,
+[data-testid="stExpander"] summary:focus-within,
+[data-testid="stExpander"] details[open],
+[data-testid="stExpander"] details[open] > summary,
+[data-testid="stExpanderDetails"],
+details[open],
+details[open] > summary,
+summary[aria-expanded="true"],
+summary:focus,
+summary:active,
+summary:focus-visible,
+summary:focus-within {{
+  background-color: #FFFFFF !important;
+  color: var(--app-text) !important;
+}}
+[data-testid="stTab"][aria-selected="true"],
+[role="tab"][aria-selected="true"] {{
+  color: var(--app-primary) !important;
+}}
+[data-testid="stTab"] p,
+[role="tab"] p,
+[data-testid="stExpander"] summary p,
+[data-testid="stExpander"] summary span,
+summary p {{
+  color: inherit !important;
+}}
+[role="tablist"] {{
+  background-color: #FFFFFF !important;
+}}
+[data-testid="stTab"]:hover,
+[role="tab"]:hover,
+[data-testid="stExpander"] summary:hover,
+summary:hover {{
+  background-color: #F8F9FA !important;
+}}
+[data-testid="stExpander"],
+[data-testid="stExpander"] details {{
+  border-color: var(--app-border) !important;
 }}
 
 /* ---------- table ---------- */
